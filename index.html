@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Training Day">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141516" media="(prefers-color-scheme: dark)">
+<title>Training Day</title>
+<meta name="claude:search" content="A one-page fitness tracker for a phone. It shows the day's workout from a weekly plan, a target heart-rate zone, a checklist for workout, steps, protein and fiber, calories burned versus eaten, a streak, the week and the last four weeks. It looks like a clean white app with teal checks, and can sync with Fitbit through the Google Health API.">
+<style>
+  :root {
+    --ground: #F4F5F5; --card: #FFFFFF; --ink: #111111; --gray: #11111199; --faint: #11111126;
+    --accent: #0B6E70; --accent-soft: #0B6E7022; --nudge: #A34A06; --radius: 20px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --ground: #0B0C0D; --card: #17191A; --ink: #F2F2F2; --gray: #F2F2F299; --faint: #F2F2F226;
+      --accent: #45C4C6; --accent-soft: #45C4C622; --nudge: #FFA94D; }
+    :root[data-theme=light] { --ground: #F4F5F5; --card: #FFFFFF; --ink: #111111; --gray: #11111199; --faint: #11111126; --accent: #0B6E70; --accent-soft: #0B6E7022; --nudge: #A34A06; }
+  }
+  :root[data-theme=dark] { --ground: #0B0C0D; --card: #17191A; --ink: #F2F2F2; --gray: #F2F2F299; --faint: #F2F2F226; --accent: #45C4C6; --accent-soft: #45C4C622; --nudge: #FFA94D; }
+  * { min-width: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+  main { max-width: 480px; margin: 0 auto; display: grid; gap: 12px; }
+  .card { background: var(--card); border-radius: var(--radius); padding: 18px 20px; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .between { justify-content: space-between; }
+  .gray { color: var(--gray); }
+  .small { font-size: 13px; }
+  .accent { color: var(--accent); font-weight: 600; }
+  .nudge { color: var(--nudge); font-weight: 600; }
+  h1 { font-size: 34px; line-height: 1.1; margin: 4px 0 10px; letter-spacing: -0.5px; }
+  h2 { font-size: 15px; margin: 0; font-weight: 600; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .icon-btn { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; color: var(--gray); }
+  .icon-btn:active { background: var(--faint); }
+  .icon-btn[disabled] { opacity: 0.3; pointer-events: none; }
+  .zones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 4px; }
+  .zone { display: grid; gap: 4px; }
+  .bar { height: 10px; border-radius: 5px; background: var(--faint); position: relative; overflow: hidden; }
+  .bar.target { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .bar > i { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 5px; }
+  .check { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; text-align: left; border-top: 1px solid var(--faint); }
+  .check:first-of-type { border-top: 0; }
+  .box { width: 26px; height: 26px; border-radius: 13px; border: 2px solid var(--faint); flex: none; display: grid; place-items: center; }
+  .check.on .box { background: var(--accent); border-color: var(--accent); color: var(--card); }
+  .check .name { font-weight: 600; }
+  .check .meta { margin-left: auto; text-align: right; font-size: 15px; color: var(--gray); font-variant-numeric: tabular-nums; }
+  .tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; padding: 2px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); margin-left: 6px; }
+  .check[disabled] { opacity: 0.45; pointer-events: none; }
+  .week { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; gap: 2px; margin-top: 10px; }
+  .day { display: grid; justify-items: center; gap: 6px; padding: 4px 0 6px; border-radius: 12px; }
+  .day.seen { background: var(--accent-soft); }
+  .dot { width: 26px; height: 26px; border-radius: 13px; border: 2px solid var(--faint); display: grid; place-items: center; }
+  .dot.done { background: var(--accent); border-color: var(--accent); color: var(--card); }
+  .dot.today { border-color: var(--ink); }
+  .dot.rest { border: 0; }
+  .dot.rest::after { content: ""; width: 10px; height: 3px; border-radius: 2px; background: var(--faint); }
+  .grid28 { display: grid; grid-template-columns: repeat(14, 1fr); gap: 5px; margin-top: 10px; }
+  .grid28 i { aspect-ratio: 1; border-radius: 50%; background: var(--faint); }
+  .grid28 i.now { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .primary { background: var(--ink); color: var(--card); border-radius: 22px; height: 44px; padding: 0 18px; font-weight: 600; }
+  .status { font-size: 13px; color: var(--gray); text-align: center; min-height: 18px; }
+  .status.err { color: var(--nudge); }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+// ---- Settings: paste your OAuth Client ID here (see README). Leave empty to run with sample data. ----
+const CLIENT_ID = "";
+
+const PLAN = [ // weekday 0 = Sunday. zone: target zones (0 fat burn/moderate, 1 cardio/high, 2 peak/intense)
+  { name: "Rest day", zone: [], aim: "Recover, no target", rest: true },
+  { name: "Upper body", zone: [0], aim: "Moderate zone" },
+  { name: "Lower body", zone: [0, 1], aim: "Moderate to high zone" },
+  { name: "Active rest", zone: [0], aim: "Moderate zone, 30+ min" },
+  { name: "Upper body", zone: [0], aim: "Moderate zone" },
+  { name: "Lower body", zone: [0, 1], aim: "Moderate to high zone" },
+  { name: "Active rest", zone: [0], aim: "Moderate zone, 30+ min" },
+];
+const GOALS = { steps: 7000, protein: 90, fiber: 20 };
+const ZONES = ["Moderate", "High", "Intense"]; // Fitbit: fat burn, cardio, peak
+const NUDGE_HOUR = 19, DAYS = 28, REACH = 6;
+const API = "https://health.googleapis.com/v4/users/me/dataTypes/";
+const SCOPES = "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly https://www.googleapis.com/auth/googlehealth.nutrition.readonly";
+
+// ---- Dates (local time, keys "YYYY-MM-DD") ----
+const pad = n => String(n).padStart(2, "0");
+const keyOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const dateOf = k => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
+const addDays = (k, n) => { const d = dateOf(k); d.setDate(d.getDate() + n); return keyOf(d); };
+const todayKey = () => keyOf(new Date());
+const civil = k => { const [year, month, day] = k.split("-").map(Number); return { date: { year, month, day } }; };
+const civilKey = c => c && c.date ? `${c.date.year}-${pad(c.date.month)}-${pad(c.date.day)}` : null;
+const fmt = (k, o) => dateOf(k).toLocaleDateString(undefined, o);
+
+// ---- Stored state ----
+const load = (k, f) => { try { return JSON.parse(localStorage.getItem(k)) ?? f; } catch { return f; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+let health = load("td.health", {});      // { "2026-12-19": { steps, azm:[f,c,p], protein, fiber, sugar, eaten, burned, workouts:[...] } }
+let manual = load("td.manual", {});      // { "2026-12-19": { w: true, s: false, ... } } — your taps override synced values
+let syncedAt = load("td.syncedAt", null);
+let view = todayKey(), token = null, tokenClient = null, status = "", statusErr = false;
+
+// ---- Checks: each is auto (from Fitbit data) unless you tap it ----
+const CHECKS = [
+  { k: "w", name: "Workout", restSkip: true, auto: h => h.workouts?.length ? true : null, meta: h => h.workouts?.length ? h.workouts.map(w => w.label).join(", ") : "" },
+  { k: "s", name: "Steps", goal: "7,000", auto: h => h.steps == null ? null : h.steps >= GOALS.steps, meta: h => h.steps == null ? "" : h.steps.toLocaleString() },
+  { k: "p", name: "Protein", goal: "90g+", auto: h => h.protein == null ? null : h.protein >= GOALS.protein, meta: h => h.protein == null ? "" : Math.round(h.protein) + " g" },
+  { k: "f", name: "Fiber", goal: "20g+", auto: h => h.fiber == null ? null : h.fiber >= GOALS.fiber, meta: h => h.fiber == null ? "" : Math.round(h.fiber) + " g" },
+];
+const planOf = k => PLAN[dateOf(k).getDay()];
+const checksFor = k => CHECKS.filter(c => !(c.restSkip && planOf(k).rest));
+const stateOf = (k, c) => { const m = manual[k]?.[c.k]; if (m != null) return { on: m, src: "you" }; const a = c.auto(health[k] || {}); return { on: !!a, src: a == null ? null : "fitbit" }; };
+const allMet = k => checksFor(k).every(c => stateOf(k, c).on);
+const streak = () => { let k = allMet(todayKey()) ? todayKey() : addDays(todayKey(), -1), n = 0; while (n < 365 && allMet(k)) { n++; k = addDays(k, -1); } return n; };
+
+// ---- Google Health API ----
+const num = v => v == null || v === "" ? null : Number(v);
+const deepKcal = o => { if (!o || typeof o !== "object") return null; for (const [k, v] of Object.entries(o)) { if (/kcal/i.test(k) && v != null && typeof v !== "object") return Number(v); const d = deepKcal(v); if (d != null) return d; } return null; };
+const grams = q => q == null ? null : typeof q === "object" ? num(q.gramsSum ?? q.grams ?? q.value) : num(q);
+const nutrient = (nl, name) => { const it = (nl?.nutrients || []).find(n => n.nutrient === name); return it ? grams(it.quantity ?? it) : null; };
+
+async function call(url, body) {
+  const r = await fetch(url, { method: body ? "POST" : "GET", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error?.message || ("HTTP " + r.status)); e.status = r.status; throw e; }
+  return j;
+}
+async function dailyRollUp(type, days) {
+  const end = addDays(todayKey(), 1), start = addDays(end, -days), out = [];
+  let pageToken;
+  do {
+    const j = await call(API + type + "/dataPoints:dailyRollUp", { range: { start: civil(start), end: civil(end) }, windowSizeDays: 1, pageSize: Math.min(days, 90), ...(pageToken ? { pageToken } : {}) });
+    out.push(...(j.rollupDataPoints || [])); pageToken = j.nextPageToken;
+  } while (pageToken);
+  return out;
+}
+async function exercises(days) {
+  const start = addDays(todayKey(), -days + 1), end = addDays(todayKey(), 1), out = [];
+  let pageToken;
+  do {
+    const q = new URLSearchParams({ filter: `exercise.interval.civil_start_time >= "${start}" AND exercise.interval.civil_start_time < "${end}"`, pageSize: "25", ...(pageToken ? { pageToken } : {}) });
+    const j = await call(API + "exercise/dataPoints?" + q);
+    out.push(...(j.dataPoints || [])); pageToken = j.nextPageToken;
+  } while (pageToken);
+  return out;
+}
+async function sync() {
+  if (!token) return signIn();
+  setStatus("Syncing…");
+  const next = {}, day = k => (next[k] ??= {}), problems = [];
+  const part = async (label, fn) => { try { await fn(); } catch (e) { if (e.status === 401) throw e; problems.push(label + ": " + e.message); } };
+  try {
+    await part("Steps", async () => { for (const p of await dailyRollUp("steps", DAYS)) { const k = civilKey(p.civilStartTime); if (k && p.steps) day(k).steps = num(p.steps.countSum); } });
+    await part("Zone minutes", async () => { for (const p of await dailyRollUp("active-zone-minutes", DAYS)) { const k = civilKey(p.civilStartTime), a = p.activeZoneMinutes; if (k && a) day(k).azm = [num(a.sumInFatBurnHeartZone) || 0, num(a.sumInCardioHeartZone) || 0, num(a.sumInPeakHeartZone) || 0]; } });
+    await part("Food log", async () => { for (const p of await dailyRollUp("nutrition-log", DAYS)) { const k = civilKey(p.civilStartTime), nl = p.nutritionLog; if (!k || !nl) continue; const d = day(k);
+      d.protein = nl.protein ? grams(nl.protein) : nutrient(nl, "PROTEIN"); d.fiber = nl.dietaryFiber ? grams(nl.dietaryFiber) : nutrient(nl, "DIETARY_FIBER"); d.sugar = nl.sugar ? grams(nl.sugar) : nutrient(nl, "SUGAR"); d.eaten = deepKcal(nl.energy); } });
+    await part("Calories burned", async () => { for (const p of await dailyRollUp("total-calories", 14)) { const k = civilKey(p.civilStartTime); if (k && p.totalCalories) day(k).burned = deepKcal(p.totalCalories); } });
+    await part("Workouts", async () => { for (const p of await exercises(DAYS)) { const x = p.exercise || {}, iv = x.interval || {}; const k = civilKey(iv.civilStartTime) || (iv.startTime ? keyOf(new Date(iv.startTime)) : null); if (!k) continue;
+      const mins = Math.round((parseFloat(x.activeDuration) || 0) / 60), name = x.displayName || (x.exerciseType || "Workout").replace(/_/g, " ").toLowerCase();
+      (day(k).workouts ??= []).push({ label: name.charAt(0).toUpperCase() + name.slice(1) + (mins ? " " + mins + " min" : "") }); } });
+  } catch (e) { token = null; setStatus("Signed out. Tap Sync to sign in again.", true); return render(); }
+  for (const k of Object.keys(next)) health[k] = { ...health[k], ...next[k] };
+  syncedAt = Date.now(); save("td.health", health); save("td.syncedAt", syncedAt);
+  setStatus(problems.length ? "Synced, but some data didn't load. " + problems.join(" · ") : "", !!problems.length);
+  render();
+}
+function signIn() {
+  if (!CLIENT_ID) { setStatus("Sample data. Add your Client ID to sync your Fitbit (see README).", true); return; }
+  if (!window.google?.accounts?.oauth2) { setStatus("Google sign-in is still loading. Try again in a moment.", true); return; }
+  tokenClient ??= google.accounts.oauth2.initTokenClient({ client_id: CLIENT_ID, scope: SCOPES, callback: r => { if (r.error) return setStatus("Sign-in failed: " + r.error, true); token = r.access_token; save("td.signedIn", true); sync(); } });
+  tokenClient.requestAccessToken({ prompt: load("td.signedIn", false) ? "" : "consent" });
+}
+
+// ---- Sample data so the page works before setup ----
+function sample() {
+  const t = todayKey(), h = {}, rnd = s => { let x = Math.sin(s) * 10000; return x - Math.floor(x); };
+  for (let i = DAYS - 1; i >= 1; i--) { const k = addDays(t, -i), r = rnd(i), p = planOf(k);
+    h[k] = { steps: Math.round(5200 + r * 5200), azm: [Math.round(15 + r * 30), p.zone.includes(1) ? Math.round(r * 18) : Math.round(r * 5), 0], protein: 70 + rnd(i + 3) * 50, fiber: 14 + rnd(i + 7) * 14, sugar: 20 + r * 30, eaten: 1700 + rnd(i + 1) * 500, burned: 2200 + r * 400,
+      workouts: !p.rest && rnd(i + 11) > 0.25 ? [{ label: p.rest ? "" : p.name.includes("body") ? "Weights " + Math.round(35 + r * 25) + " min" : "Walk " + Math.round(30 + r * 20) + " min" }] : [] }; }
+  h[t] = { steps: 4380, azm: [12, 0, 0], protein: 62, fiber: 11, sugar: 18, eaten: 1150, burned: 1640, workouts: [] };
+  return h;
+}
+
+// ---- Rendering ----
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const tick = '<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 7.5l2.6 2.6L11 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const caret = d => `<svg width="18" height="18" viewBox="0 0 18 18"><path d="${d ? "M7 4l5 5-5 5" : "M11 4l-5 5 5 5"}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+function setStatus(s, err = false) { status = s; statusErr = err; const el = $("#status"); if (el) { el.textContent = s; el.className = "status" + (err ? " err" : ""); } }
+
+function render() {
+  const t = todayKey(), k = view, off = Math.round((dateOf(k) - dateOf(t)) / 864e5), p = planOf(k), h = health[k] || {}, future = off > 0;
+  const label = off === 0 ? "Today" : off === -1 ? "Yesterday" : off === 1 ? "Tomorrow" : fmt(k, { weekday: "long", month: "short", day: "numeric" });
+  const open = checksFor(k).filter(c => !stateOf(k, c).on), late = off === 0 && new Date().getHours() >= NUDGE_HOUR && open.length;
+  const s = streak();
+  const note = late ? `<span class="nudge">${open.length === 1 ? esc(open[0].name) : open.length + " checks"} left</span>` : `<span class="${s ? "accent" : "gray"}">${s}-day streak</span>`;
+  const azm = h.azm || [0, 0, 0], zoneMax = 60;
+  const zones = ZONES.map((z, i) => `<div class="zone"><div class="bar${p.zone.includes(i) ? " target" : ""}"><i style="width:${Math.min(100, azm[i] / zoneMax * 100)}%"></i></div><span class="small ${p.zone.includes(i) ? "" : "gray"}">${z} · ${azm[i]}m</span></div>`).join("");
+  const checks = checksFor(k).map(c => { const st = stateOf(k, c), meta = c.meta(h);
+    return `<button class="check${st.on ? " on" : ""}" data-k="${c.k}" ${future ? "disabled" : ""} aria-pressed="${st.on}">
+      <span class="box">${st.on ? tick : ""}</span>
+      <span><span class="name">${c.name}</span> <span class="gray">${c.goal || ""}</span>${st.src === "you" ? '<span class="tag">you</span>' : ""}</span>
+      <span class="meta">${esc(meta)}</span></button>`; }).join("");
+  const mon = addDays(k, -((dateOf(k).getDay() + 6) % 7)), week = Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+  const sessions = week.filter(d => !planOf(d).rest), done = sessions.filter(d => stateOf(d, CHECKS[0]).on).length;
+  const strip = week.map(d => { const pp = planOf(d), w = stateOf(d, CHECKS[0]).on, reach = Math.abs((dateOf(d) - dateOf(t)) / 864e5) <= REACH;
+    return `<button class="day${d === k ? " seen" : ""}" data-day="${d}" ${reach ? "" : "disabled"} aria-label="${fmt(d, { weekday: "long" })}, ${pp.name}">
+      <span class="small ${d === k ? "" : "gray"}">${fmt(d, { weekday: "narrow" })}</span>
+      <span class="dot${pp.rest ? " rest" : w ? " done" : d === t ? " today" : ""}">${!pp.rest && w ? tick : ""}</span></button>`; }).join("");
+  const dots = Array.from({ length: DAYS }, (_, i) => { const d = addDays(t, i - DAYS + 1), c = checksFor(d), n = c.filter(x => stateOf(d, x).on).length;
+    return `<i class="${i === DAYS - 1 ? "now" : ""}" style="${n ? `background:color-mix(in srgb, var(--accent) ${Math.round(n / c.length * 100)}%, var(--faint))` : ""}" title="${d}: ${n} of ${c.length}"></i>`; }).join("");
+  const deficit = h.burned != null && h.eaten != null ? Math.round(h.burned - h.eaten) : null;
+  const ago = syncedAt ? Math.round((Date.now() - syncedAt) / 60000) : null;
+
+  $("#app").innerHTML = `
+  <section class="card">
+    <div class="row between"><div class="row"><span class="gray">${label}</span><span class="gray">·</span>${note}</div>
+      <div class="row"><button class="icon-btn" data-go="-1" aria-label="Previous day" ${off <= -REACH ? "disabled" : ""}>${caret(0)}</button><button class="icon-btn" data-go="1" aria-label="Next day" ${off >= REACH ? "disabled" : ""}>${caret(1)}</button></div></div>
+    <h1>${p.name}</h1>
+    ${p.rest ? `<p class="gray" style="margin:0">${p.aim}</p>` : `<div class="zones">${zones}</div><p class="small gray" style="margin:8px 0 0">Target: ${p.aim}</p>`}
+  </section>
+  <section class="card">${checks}</section>
+  <section class="card"><h2>Calories${off === 0 ? ' <span class="gray small" style="font-weight:400">so far today</span>' : ""} ${deficit != null && deficit >= 250 && deficit <= 500 ? '<span class="tag">on target</span>' : ""}</h2>
+    <div class="stats">
+      <div class="stat"><span class="small gray">Burned</span><b>${h.burned != null ? Math.round(h.burned).toLocaleString() : "–"}</b></div>
+      <div class="stat"><span class="small gray">Eaten</span><b>${h.eaten != null ? Math.round(h.eaten).toLocaleString() : "–"}</b></div>
+      <div class="stat"><span class="small gray">Deficit</span><b>${deficit != null ? deficit.toLocaleString() : "–"}</b></div></div>
+    <p class="small gray" style="margin:10px 0 0">Goal: 250–500 cal deficit${h.sugar != null ? ` · Sugar ${Math.round(h.sugar)} g` : " · low sugar"}</p></section>
+  <section class="card"><div class="row between"><h2>${off === 0 ? "This week" : "Week of " + fmt(mon, { month: "short", day: "numeric" })}</h2><span class="gray small">${done} of ${sessions.length} sessions</span></div><div class="week">${strip}</div></section>
+  <section class="card"><div class="row between"><h2>Last 4 weeks</h2><span class="gray small">checks met</span></div><div class="grid28">${dots}</div></section>
+  <div class="row" style="justify-content:center;gap:12px"><button class="primary" id="sync">${CLIENT_ID ? (token ? "Sync now" : "Sync with Fitbit") : "Sync with Fitbit"}</button></div>
+  <div id="status" class="status${statusErr ? " err" : ""}">${esc(status || (ago == null ? (CLIENT_ID ? "Not synced yet" : "Showing sample data") : "Synced " + (ago < 1 ? "just now" : ago < 60 ? ago + " min ago" : Math.round(ago / 60) + " h ago")))}</div>`;
+}
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.go) { const t = todayKey(), n = addDays(view, +b.dataset.go), off = (dateOf(n) - dateOf(t)) / 864e5; if (Math.abs(off) <= REACH) view = n; }
+  else if (b.dataset.day) view = b.dataset.day;
+  else if (b.dataset.k) { const c = CHECKS.find(x => x.k === b.dataset.k), cur = stateOf(view, c).on, auto = !!c.auto(health[view] || {});
+    const m = { ...(manual[view] || {}) }; if (!cur === auto && c.auto(health[view] || {}) != null) delete m[c.k]; else m[c.k] = !cur; manual[view] = m; save("td.manual", manual); }
+  else if (b.id === "sync") return sync();
+  render();
+});
+// Re-render at the nudge hour and at midnight while the page stays open; sync when it comes back to the front.
+setInterval(() => { const t = todayKey(); if (view > addDays(t, REACH) || view < addDays(t, -REACH)) view = t; render(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && token && Date.now() - (syncedAt || 0) > 10 * 60000) sync(); });
+
+if (!CLIENT_ID) health = sample();
+render();
+if (CLIENT_ID) { const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true; document.head.appendChild(s); }
+</script>
+</body>
+</html>
