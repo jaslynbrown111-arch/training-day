@@ -530,7 +530,7 @@ async function fixAction(kind, name) {
     await writeToken(); S.settings.canEdit = true; persist("settings");
     if (kind === "save") { const p = fx.ex.find(x => x.name === name), t = fx.pick[name], ex = { ...p.exercise, exerciseType: t, displayName: typeName(t) };
       delete ex.createTime; delete ex.updateTime; await call("https://health.googleapis.com/v4/" + name, { name, exercise: ex }, "PATCH"); toast("Workout changed to " + typeName(t)); }
-    else { const type = name.split("/dataTypes/")[1].split("/")[0]; await call(API + type + "/dataPoints:batchDelete", { names: [name] }); toast("Entry deleted"); }
+    else { const parent = name.split("/dataPoints/")[0]; await call("https://health.googleapis.com/v4/" + parent + "/dataPoints:batchDelete", { names: [name] }); toast("Entry deleted"); }
   } catch (e) { fx.busy = null; fx.msg = e.message || "Couldn't change it. Try again."; return render(); }
   await new Promise(r => setTimeout(r, 1200)); await loadFix(k); sync();
 }
@@ -571,7 +571,9 @@ async function searchFoods(src, q) {
     return ((await r.json()).products || []).map(offFood).filter(Boolean);
   }
   const key = S.settings.usdaKey || "DEMO_KEY";
-  const r = await fetch("https://api.nal.usda.gov/fdc/v1/foods/search?" + new URLSearchParams({ api_key: key, query: q, dataType: "Foundation,SR Legacy,Survey (FNDDS)", pageSize: 25 }));
+  const base = "https://api.nal.usda.gov/fdc/v1/foods/search?api_key=" + encodeURIComponent(key);
+  let r = await fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q, dataType: ["Foundation", "SR Legacy", "Survey (FNDDS)"], pageSize: 25 }) }).catch(() => null);
+  if (!r || r.status === 400) r = await fetch(base + "&" + new URLSearchParams({ query: q, pageSize: 25 }) + "&dataType=Foundation&dataType=SR%20Legacy");
   if (r.status === 429 || r.status === 403) throw new Error("USDA search limit reached. Add your free USDA key under More.");
   if (!r.ok) throw new Error("USDA search failed (" + r.status + ").");
   return ((await r.json()).foods || []).map(fdcFood).filter(Boolean);
