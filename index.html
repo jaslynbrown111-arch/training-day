@@ -621,14 +621,16 @@ async function searchFoods(src, q) {
   // USDA: cache each search for a week, retry a hiccup once, and say clearly when the shared key has run out
   const ck = "td.usda." + q.toLowerCase(); try { const c = JSON.parse(localStorage.getItem(ck) || "null"); if (c && Date.now() - c.at < 7 * 864e5) return c.foods.map(fdcFood).filter(Boolean); } catch {}
   const key = S.settings.usdaKey || "DEMO_KEY", base = "https://api.nal.usda.gov/fdc/v1/foods/search?api_key=" + encodeURIComponent(key);
-  const get = () => fetch(base + "&" + new URLSearchParams({ query: q, pageSize: 25 }) + "&dataType=Foundation&dataType=SR%20Legacy&dataType=Survey%20%28FNDDS%29").catch(() => null);
+  const get = types => fetch(base + "&" + new URLSearchParams({ query: q, pageSize: 25 }) + types).catch(() => null);
   const post = () => fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q, dataType: ["Foundation", "SR Legacy", "Survey (FNDDS)"], pageSize: 25 }) }).catch(() => null);
-  let r = await post();
-  if (!r || r.status === 400) r = await get();
-  if (!r || r.status >= 500) { await new Promise(x => setTimeout(x, 1200)); r = await post() || await get(); }
+  // USDA has rejected some data-type filters with 400, so step down to simpler requests until one works
+  const tries = [post, () => get("&dataType=Foundation,SR%20Legacy"), () => get("&dataType=Foundation&dataType=SR%20Legacy"), () => get("")];
+  let r = null;
+  for (const t of tries) { r = await t(); if (r && r.status !== 400) break; }
+  if (!r || r.status >= 500) { await new Promise(x => setTimeout(x, 1200)); r = await get("&dataType=Foundation,SR%20Legacy"); }
   if (!r) throw new Error("Couldn't reach USDA. Check your connection and try again.");
   if (r.status === 429 || r.status === 403) throw new Error(key === "DEMO_KEY" ? "The shared USDA key has run out for now. Add your own free key under More → USDA key and this stops happening." : "USDA says your key is over its limit or not valid. Check it under More → USDA key.");
-  if (!r.ok) throw new Error("USDA search failed (" + r.status + "). Try again in a moment.");
+  if (!r.ok) { const m = await r.json().then(j => j.error?.message || j.message || "").catch(() => ""); throw new Error("USDA search failed (" + r.status + (m ? ": " + m : "") + "). Try again in a moment."); }
   const foods = (await r.json()).foods || [];
   try { localStorage.setItem(ck, JSON.stringify({ at: Date.now(), foods: foods.map(f => ({ fdcId: f.fdcId, description: f.description, dataType: f.dataType, foodNutrients: (f.foodNutrients || []).filter(n => ["203","204","205","208","269","291","539","2000","957","958"].includes(String(n.nutrientNumber))).map(n => ({ nutrientNumber: n.nutrientNumber, value: n.value, unitName: n.unitName })), foodMeasures: f.foodMeasures })) })); } catch {}
   return foods.map(fdcFood).filter(Boolean);
@@ -1052,7 +1054,7 @@ if (new URLSearchParams(location.search).has("demo")) { demo = true; S = sampleD
 render();
 // GitHub Pages lets phones cache the page for 10 minutes, and Home Screen apps hold on longer.
 // So on open (and when coming back to the app) ask for the newest copy and reload if it changed.
-const APP_VERSION = "2026-12-20.3";
+const APP_VERSION = "2026-12-20.4";
 async function checkUpdate() { try { const t = await (await fetch(location.pathname + "?check=" + Date.now(), { cache: "no-store" })).text(), v = (t.match(/APP_VERSION = "([^"]+)"/) || [])[1];
   if (v && v !== APP_VERSION && !sheet && !syncing) location.replace(location.pathname + "?v=" + encodeURIComponent(v) + location.hash); } catch {} }
 if (location.protocol.startsWith("http")) { checkUpdate(); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); }); }
