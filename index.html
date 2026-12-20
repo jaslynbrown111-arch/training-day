@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Training Day">
+<meta name="theme-color" content="#6E6C38" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#23230F" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..800&family=Doto:wght@500;700&family=Caveat:wght@600;700&family=Yellowtail&display=swap">
+<!-- Adobe Fonts web project (Jinky) -->
+<link rel="stylesheet" href="https://use.typekit.net/wub0adc.css">
 <title>Training Day</title>
 <meta name="claude:search" content="A personal fitness and nutrition app for a phone. It syncs steps, workouts, calories burned, the Fitbit food log and weigh-ins from Fitbit through the Google Health API, and adds a food search log, a recipe library and weight tracking with a smoothed trend and a learned real calorie burn.">
 <style>
@@ -67,6 +73,183 @@
   .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + env(safe-area-inset-bottom)); background: var(--ink); color: var(--card); padding: 10px 16px; border-radius: 22px; font-size: 14px; z-index: 20; max-width: 90vw; }
   svg { display: block; width: 100%; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  /* ===== Fresh look: soft blurred color, frosted glass, pills ===== */
+  :root { --ground: light-dark(#F8F1EE, #120D16); --card: light-dark(#FFFFFF8C, #2A20314D); --ink: light-dark(#1E1620, #FBF4F8);
+    --gray: light-dark(#5E5361, #C2B5C3); --faint: light-dark(#1E16201A, #FBF4F81F); --accent: light-dark(#A8326E, #FF9DCB);
+    --soft: light-dark(#A8326E1A, #FF9DCB24); --warn: light-dark(#A34A06, #FFB36B); --lime: #D9F45B; --onlime: #1E1620;
+    --edge: light-dark(#FFFFFFC0, #FFFFFF1F); --radius: 28px; }
+  body { background: var(--ground); font-family: "SF Pro Rounded", ui-rounded, -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  body::before { content: ""; position: fixed; inset: -20vmax; z-index: -1; pointer-events: none; filter: blur(60px) saturate(1.15);
+    background: radial-gradient(38vmax 34vmax at 18% 14%, light-dark(#F6A9C9, #8E2F63) 0%, transparent 70%),
+      radial-gradient(34vmax 30vmax at 86% 30%, light-dark(#C9B6F7, #43358C) 0%, transparent 70%),
+      radial-gradient(40vmax 34vmax at 30% 78%, light-dark(#FFD1B3, #7A3B2E) 0%, transparent 70%),
+      radial-gradient(30vmax 28vmax at 82% 88%, light-dark(#B9D3F5, #24406E) 0%, transparent 70%); }
+  .card, #sheet .card { background: var(--card); border: 1px solid var(--edge); border-radius: var(--radius); padding: 18px 20px;
+    -webkit-backdrop-filter: blur(22px) saturate(1.4); backdrop-filter: blur(22px) saturate(1.4); box-shadow: 0 10px 30px light-dark(#7A3A5A14, #00000040); }
+  h1 { font-size: 42px; font-weight: 800; letter-spacing: -1.2px; line-height: 1; margin: 6px 0 10px; }
+  h2 { font-size: 17px; font-weight: 700; letter-spacing: -0.2px; }
+  .stat b { font-size: clamp(20px, 6.2vw, 26px); font-weight: 750; letter-spacing: -0.5px; white-space: nowrap; }
+  input, select { background: light-dark(#FFFFFFA6, #FFFFFF14); border: 1px solid var(--edge); border-radius: 22px; padding: 0 16px; }
+  .btn { background: var(--ink); color: light-dark(#FFFFFF, #1E1620); box-shadow: 0 6px 16px light-dark(#1E162026, #0006); }
+  .btn.alt { background: light-dark(#FFFFFFB3, #FFFFFF1A); color: var(--ink); border: 1px solid var(--edge); box-shadow: none; }
+  .btn.wide { height: 54px; border-radius: 27px; font-size: 17px; background: linear-gradient(135deg, #F48FBF, #B79CF2); color: #1E1620; box-shadow: 0 10px 24px #C2589A40; }
+  .icon { background: light-dark(#FFFFFF99, #FFFFFF14); border: 1px solid var(--edge); color: var(--ink); }
+  .box { width: 28px; height: 28px; border-radius: 14px; border: 1.5px solid var(--faint); background: light-dark(#FFFFFF80, #FFFFFF0F); }
+  .on .box, .dot.done { background: var(--lime); border-color: var(--lime); color: var(--onlime); box-shadow: 0 0 0 4px #D9F45B33; }
+  .check { border-top-color: var(--faint); min-height: 56px; }
+  .tag { background: var(--lime); color: var(--onlime); border-radius: 10px; padding: 3px 8px; }
+  .bar { height: 10px; border-radius: 5px; } .bar i { background: linear-gradient(90deg, #F48FBF, #B79CF2); border-radius: 5px; }
+  .day.seen { background: light-dark(#FFFFFFB3, #FFFFFF1A); }
+  .grid28 i { background: light-dark(#1E162014, #FBF4F81A); }
+  .seg { background: light-dark(#FFFFFF66, #FFFFFF10); border: 1px solid var(--edge); border-radius: 22px; } .seg button { border-radius: 18px; } .seg button.sel { background: light-dark(#FFFFFF, #FFFFFF26); }
+  /* the day's plan: a deep gradient tile */
+  .hero { color: #FFF; border: 0; padding: 22px 22px 24px; background: radial-gradient(120% 90% at 20% 0%, #FFB38A 0%, #E77FB0 30%, #6B5BC7 62%, #1B1838 100%); box-shadow: 0 18px 40px #3A1F5A40; }
+  .hero .gray { color: #FFFFFFC7; } .hero .accent { color: #FFF; } .hero .warn { color: #FFE08A; }
+  .hero .icon { background: #FFFFFF26; border-color: #FFFFFF40; color: #FFF; }
+  .hero h1 { font-size: 46px; text-shadow: 0 2px 20px #0002; }
+  /* floating glass tab bar */
+  nav { left: 50%; right: auto; transform: translateX(-50%); width: min(492px, calc(100% - 28px)); bottom: calc(10px + env(safe-area-inset-bottom)); padding: 6px; gap: 4px;
+    background: light-dark(#FFFFFFA6, #2A2031A6); border: 1px solid var(--edge); border-radius: 34px; -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5); box-shadow: 0 12px 30px light-dark(#7A3A5A26, #0008); }
+  nav button { height: 56px; border-radius: 28px; color: var(--gray); }
+  nav button.sel { background: var(--ink); color: light-dark(#FFFFFF, #1E1620); }
+  main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
+  #sheet { background: transparent; -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); background-color: light-dark(#F8F1EECC, #120D16CC); }
+  .toast { bottom: calc(90px + env(safe-area-inset-bottom)); border-radius: 24px; }
+  /* ===== Palette: dusk aurora (always dark) ===== */
+  :root { color-scheme: dark; --ground: #2A1422; --card: #FFFFFF14; --ink: #FFF7F2; --gray: #E9D9E2B8; --faint: #FFFFFF1F;
+    --accent: #FFD36E; --soft: #FFD36E26; --warn: #FFB36B; --lime: #E6F27A; --onlime: #22121D; --edge: #FFFFFF2E;
+    --mint: #A8F0DA; --lav: #D2C2FF; --aqua: #9FE6F0; }
+  body::before { filter: blur(70px) saturate(1.25);
+    background: radial-gradient(40vmax 34vmax at 15% 10%, #B8326A 0%, transparent 70%),
+      radial-gradient(36vmax 32vmax at 90% 22%, #F0743A 0%, transparent 70%),
+      radial-gradient(46vmax 40vmax at 70% 50%, #6E52C2 0%, transparent 70%),
+      radial-gradient(42vmax 36vmax at 10% 60%, #E3A93A 0%, transparent 72%),
+      radial-gradient(40vmax 34vmax at 50% 98%, #2F8F94 0%, transparent 70%); }
+  .card, #sheet .card { box-shadow: 0 12px 34px #0000004D; }
+  .btn { background: #FFFFFF; color: #22121D; }
+  .btn.alt, .icon, input, select, .box, .day.seen, .seg { background: #FFFFFF1A; color: var(--ink); }
+  .seg button.sel { background: #FFFFFF33; color: var(--ink); }
+  .btn.wide { background: linear-gradient(110deg, #F0743A, #D2468A 50%, #7C5CD6); color: #FFF; box-shadow: 0 10px 26px #D2468A55; }
+  .bar i { background: linear-gradient(90deg, #F0A23A, #D2468A, #8C6CE6); }
+  .stat:nth-child(1) b { color: var(--mint); } .stat:nth-child(2) b { color: var(--lav); } .stat:nth-child(3) b { color: var(--aqua); }
+  .hero { background: radial-gradient(130% 100% at 0% 0%, #FFB15A 0%, #E8507E 34%, #7A55D0 66%, #2C6F86 100%); box-shadow: 0 18px 44px #00000066; }
+  .hero .stat b { color: #FFF; }
+  nav { background: #2A1626A6; }
+  nav button.sel { background: #FFFFFF2E; color: #FFF; border: 1px solid #FFFFFF3D; }
+  #sheet { background-color: #1C0E19D9; }
+  .toast { background: #FFF7F2; color: #22121D; }
+  .grid28 i { background: #FFFFFF1A; }
+  /* ===== Palette: midnight + neon tiles; fonts: DM Sans, Doto (dot numbers), Caveat (handwritten) ===== */
+  :root { --ground: #08091C; --card: #FFFFFF0F; --ink: #F7F5FF; --gray: #C9C4E0B3; --faint: #FFFFFF1A; --accent: #F2A6E6; --soft: #F2A6E624;
+    --lime: #FFFFFF; --onlime: #120F2A; --edge: #FFFFFF1F; --script: "Caveat", "Bradley Hand", "Segoe Print", cursive; --dots: "Doto", ui-monospace, monospace; }
+  body { font-family: "DM Sans", -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  body::before { inset: -10vmax; filter: blur(50px);
+    background: radial-gradient(60vmax 34vmax at 50% 0%, #C24A8E 0%, #5B2A7A 45%, transparent 75%),
+      radial-gradient(30vmax 26vmax at 95% 55%, #3B2BB066 0%, transparent 70%),
+      radial-gradient(30vmax 26vmax at 0% 85%, #7A2E8A55 0%, transparent 70%), #08091C; }
+  .card, #sheet .card { background: #14152E99; box-shadow: 0 14px 34px #0008; }
+  h1 { font-family: var(--script); font-weight: 700; font-size: 56px; letter-spacing: 0; line-height: .95; }
+  .hero h1 { font-size: 60px; }
+  h2 { font-weight: 600; letter-spacing: -0.1px; }
+  h2 .small, .hero .wrap > span { font-family: var(--script); font-size: 21px; font-weight: 600; letter-spacing: .2px; }
+  .hero { background: linear-gradient(150deg, #E58ADB 0%, #B24FC4 45%, #6E35C9 100%); box-shadow: 0 18px 44px #8E3FC455; }
+  /* stats become colored tiles */
+  .stats { gap: 8px; }
+  .stat { border-radius: 20px; padding: 10px 12px 12px; display: grid; gap: 2px; }
+  .stat .small { color: #FFFFFFD9; }
+  .stat:nth-child(1) { background: linear-gradient(150deg, #F59B57, #E5743A); }
+  .stat:nth-child(2) { background: linear-gradient(150deg, #E58ADB, #B04FB8); }
+  .stat:nth-child(3) { background: linear-gradient(150deg, #5E78F5, #2E46D6); }
+  .stat:nth-child(n) b { color: #FFF; font-family: var(--dots); font-weight: 700; font-size: clamp(20px, 6vw, 26px); letter-spacing: -1.5px; overflow: hidden; text-overflow: clip; }
+  .meta, .item .num { font-family: "DM Sans", sans-serif; }
+  .btn { background: #FFFFFF; color: #120F2A; }
+  .btn.alt, .icon, input, select, .box, .day.seen, .seg { background: #FFFFFF14; color: var(--ink); }
+  .btn.wide { background: linear-gradient(120deg, #9D4DF0, #C77DFF 55%, #E58ADB); color: #FFF; box-shadow: 0 12px 28px #9D4DF055; }
+  .bar i { background: linear-gradient(90deg, #E58ADB, #9D4DF0, #5E78F5); }
+  .on .box, .dot.done { background: #FFF; border-color: #FFF; color: #120F2A; box-shadow: 0 0 0 4px #E58ADB40; }
+  .tag { background: #FFF; color: #120F2A; }
+  .accent { color: #F2A6E6; }
+  nav { background: #14152ECC; }
+  nav button.sel { background: #FFFFFF; color: #120F2A; border: 0; }
+  #sheet { background-color: #08091CE0; }
+  .grid28 i { background: #FFFFFF14; }
+  /* ===== Palette: olive, dusty rose and lime; script font: Baka Too (Adobe Fonts) with Yellowtail standing in ===== */
+  :root { --ground: #3A3424; --card: #FFFFFF1F; --ink: #FFFDF5; --gray: #FFF8ECC2; --faint: #FFFFFF26; --accent: #E6F53F; --soft: #E6F53F2E;
+    --lime: #E6F53F; --onlime: #2A2A12; --edge: #FFFFFF38; --script: "jinky", "Yellowtail", "Bradley Hand", cursive; }
+  body::before { inset: -10vmax; filter: blur(40px) saturate(1.1);
+    background: radial-gradient(55vmax 40vmax at 15% 5%, #8C8C3E 0%, transparent 72%),
+      radial-gradient(45vmax 40vmax at 95% 20%, #9A7458 0%, transparent 70%),
+      radial-gradient(50vmax 40vmax at 40% 55%, #B48282 0%, transparent 72%),
+      radial-gradient(55vmax 40vmax at 70% 100%, #DE9590 0%, transparent 72%),
+      linear-gradient(180deg, #6D6A38, #A57D74 55%, #D38F8B); }
+  .card, #sheet .card { background: #FFFFFF1C; box-shadow: 0 12px 30px #2A1A1033; }
+  h1 { font-family: var(--script); font-weight: 400; font-size: 58px; line-height: 1; }
+  .hero h1 { font-size: 62px; }
+  h2 .small, .hero .wrap > span { font-family: var(--script); font-weight: 400; font-size: 22px; }
+  .hero { background: linear-gradient(160deg, #9A9A44 0%, #A9886A 45%, #C9848A 100%); border: 1px solid #FFFFFF40; box-shadow: 0 18px 40px #3A2A1A40; }
+  .stat:nth-child(n) { background: #FFFFFF1F; border: 1px solid #FFFFFF33; }
+  .stat:nth-child(n) b { font-family: "DM Sans", sans-serif; font-weight: 300; font-size: clamp(20px, 6.4vw, 28px); letter-spacing: -0.8px; color: #FFFDF5; }
+  .btn { background: #FFFDF5; color: #2A2A12; }
+  .btn.alt, .icon, input, select, .box, .day.seen, .seg { background: #FFFFFF1F; color: var(--ink); }
+  .btn.wide { background: #FFFDF5; color: #2A2A12; box-shadow: 0 12px 26px #2A1A1033; }
+  .bar { background: #FFFFFF26; } .bar i { background: var(--lime); box-shadow: 0 0 10px #E6F53F80; }
+  .on .box, .dot.done { background: var(--lime); border-color: var(--lime); color: var(--onlime); box-shadow: 0 0 0 4px #E6F53F33; }
+  .tag { background: var(--lime); color: var(--onlime); }
+  .accent { color: var(--lime); }
+  nav { background: #5A4A3ACC; }
+  nav button.sel { background: #FFFDF5; color: #2A2A12; }
+  #sheet { background-color: #6E5F48E6; }
+  .grid28 i { background: #FFFFFF26; }
+  /* ===== Deeper olive + cayenne, light type ===== */
+  :root { --ground: #3B3A1E; }
+  body::before { filter: blur(44px) saturate(1.05);
+    background: radial-gradient(55vmax 42vmax at 12% 4%, #5E6226 0%, transparent 72%),
+      radial-gradient(48vmax 40vmax at 96% 18%, #7A5A2E 0%, transparent 70%),
+      radial-gradient(50vmax 42vmax at 35% 55%, #9C4A2C 0%, transparent 72%),
+      radial-gradient(55vmax 42vmax at 75% 98%, #B4583A 0%, transparent 72%),
+      linear-gradient(180deg, #4A4C22, #7E4A2A 55%, #A9523A); }
+  .hero { background: linear-gradient(160deg, #6A6E2C 0%, #8A5E30 48%, #AE4A2E 100%); }
+  h1, .hero h1 { font-family: "DM Sans", sans-serif; font-weight: 300; font-size: 46px; letter-spacing: -1.4px; line-height: 1.02; font-synthesis: none; text-shadow: none; }
+  h2 { font-weight: 400; } h3 { font-weight: 500; }
+  .check b, .item .what b { font-weight: 500; }
+  .btn, nav button { font-weight: 500; }
+  .stat:nth-child(n) b { font-weight: 300; }
+  #sheet { background-color: #5A4428E6; } nav { background: #4A3A22CC; }
+  /* ===== Match reference: luminous olive → chartreuse glow → tan → terracotta → dusty rose ===== */
+  :root { --ground: #8A7656; --card: #FFFFFF22; --edge: #FFFFFF4D; --gray: #FFFBF0CC; }
+  body::before { inset: -6vmax; filter: blur(36px) saturate(1.05);
+    background:
+      radial-gradient(34vmax 22vmax at 88% 6%, #B8C24ECC 0%, transparent 70%),
+      radial-gradient(46vmax 30vmax at 8% 4%, #5F6232 0%, transparent 72%),
+      radial-gradient(40vmax 34vmax at 18% 48%, #B5765A 0%, transparent 72%),
+      radial-gradient(44vmax 36vmax at 70% 46%, #C9A07E 0%, transparent 70%),
+      radial-gradient(44vmax 36vmax at 85% 92%, #D59C9A 0%, transparent 72%),
+      radial-gradient(40vmax 34vmax at 10% 96%, #C9806A 0%, transparent 72%),
+      linear-gradient(172deg, #6E6C38 0%, #918A4C 16%, #B08A64 38%, #BE8466 58%, #C98E82 78%, #D39C98 100%); }
+  .card, #sheet .card { background: linear-gradient(180deg, #FFFFFF2E, #FFFFFF14); box-shadow: 0 10px 30px #4A2A1A26, inset 0 1px 0 #FFFFFF59; }
+  .hero { background: linear-gradient(165deg, #7A7A3E 0%, #9C9450 22%, #B88A62 55%, #C98472 80%, #D39890 100%); border: 1px solid #FFFFFF4D; box-shadow: 0 14px 34px #4A2A1A33, inset 0 1px 0 #FFFFFF66; }
+  .stat:nth-child(n) { background: linear-gradient(180deg, #FFFFFF33, #FFFFFF14); border: 1px solid #FFFFFF47; }
+  .btn.alt, .icon, input, select, .box, .day.seen, .seg { background: #FFFFFF26; }
+  nav { background: #7A5E48B3; } #sheet { background-color: #9A7A5EE6; }
+  h2 .small, .hero .wrap > span { font-family: var(--script); font-weight: 400; font-size: 21px; line-height: 1; font-synthesis: none; opacity: .8; }
+  /* ===== Dark mode version of the same palette ===== */
+  @media (prefers-color-scheme: dark) {
+    :root { --ground: #1A1710; --card: #FFFFFF0F; --edge: #FFFFFF24; --gray: #EFE6D6B3; }
+    body::before { background:
+      radial-gradient(34vmax 22vmax at 88% 6%, #7C8A2A99 0%, transparent 70%),
+      radial-gradient(46vmax 30vmax at 8% 4%, #2E3016 0%, transparent 72%),
+      radial-gradient(40vmax 34vmax at 18% 48%, #6A3A26 0%, transparent 72%),
+      radial-gradient(44vmax 36vmax at 70% 46%, #5E4630 0%, transparent 70%),
+      radial-gradient(44vmax 36vmax at 85% 92%, #6E4242 0%, transparent 72%),
+      radial-gradient(40vmax 34vmax at 10% 96%, #643A2C 0%, transparent 72%),
+      linear-gradient(172deg, #23230F 0%, #34341A 16%, #4A3A26 38%, #563424 58%, #573634 78%, #4E3434 100%); }
+    .card, #sheet .card { background: linear-gradient(180deg, #FFFFFF14, #FFFFFF08); box-shadow: 0 10px 30px #0006, inset 0 1px 0 #FFFFFF26; }
+    .hero { background: linear-gradient(165deg, #3E4018 0%, #5A5626 22%, #6E4E30 55%, #7A4636 80%, #7E5250 100%); border-color: #FFFFFF2E; box-shadow: 0 14px 34px #0007, inset 0 1px 0 #FFFFFF33; }
+    .stat:nth-child(n) { background: linear-gradient(180deg, #FFFFFF1A, #FFFFFF0A); border-color: #FFFFFF26; }
+    .btn.alt, .icon, input, select, .box, .day.seen, .seg { background: #FFFFFF14; }
+    nav { background: #2A2218CC; } #sheet { background-color: #1A1710E6; }
+    .btn, .btn.wide, nav button.sel { background: #F3EBDC; }
+  }
 </style>
 </head>
 <body>
@@ -289,7 +472,7 @@ function renderToday() {
   const dots = Array.from({ length: 28 }, (_, i) => { const d = addDays(t, i - 27), c = checksFor(d), n = c.filter(x => stateOf(d, x).on).length;
     return `<i class="${i === 27 ? "now" : ""}" style="${n ? `background:color-mix(in srgb, var(--accent) ${Math.round(n / c.length * 100)}%, var(--faint))` : ""}" title="${d}: ${n} of ${c.length}"></i>`; }).join("");
   return `
-  <section class="card"><div class="row between"><div class="row wrap" style="gap:6px"><span class="gray">${dayLabel(k)}</span><span class="gray">·</span>${note}</div>${dayNav()}</div>
+  <section class="card hero"><div class="row between"><div class="row wrap" style="gap:6px"><span class="gray">${dayLabel(k)}</span><span class="gray">·</span>${note}</div>${dayNav()}</div>
     <h1>${p.name}</h1><p class="gray" style="margin:0">Target: ${p.aim}</p></section>
   <section class="card" aria-label="Checklist">${checks}
     ${off === 0 ? syncBox() : ""}</section>
@@ -315,7 +498,7 @@ function renderFood() {
       <div class="num">${kcal(ff.k)} cal<br><span class="small gray">${r0(ff.p)}p · ${r0(ff.fi)}f</span></div></div>` : "";
   return `
   <section class="card"><div class="row between"><h2>${dayLabel(k)}</h2>${dayNav()}</div>
-    <div class="stats"><div class="stat"><span class="small gray">Eaten</span><b>${r0(tot.k).toLocaleString()}</b></div><div class="stat"><span class="small gray">Sugar</span><b>${r0(tot.su)} g</b></div><div class="stat"><span class="small gray">Carbs · fat</span><b>${r0(tot.c)} · ${r0(tot.fa)}</b></div></div>
+    <div class="stats"><div class="stat"><span class="small gray">Eaten</span><b>${r0(tot.k).toLocaleString()}</b></div><div class="stat"><span class="small gray">Sugar</span><b>${r0(tot.su)} g</b></div><div class="stat"><span class="small gray">Carbs/fat</span><b>${r0(tot.c)}/${r0(tot.fa)}</b></div></div>
     <div style="display:grid;gap:10px;margin-top:12px">${bar(tot.p, GOALS.protein, "Protein")}${bar(tot.fi, GOALS.fiber, "Fiber")}</div></section>
   <button class="btn wide" data-add="log">Add food</button>
   <section class="card">${fit + meals || '<p class="gray" style="margin:0">Nothing logged for this day yet.</p>'}</section>
@@ -334,7 +517,7 @@ function chart(tr) {
     <rect x="${L}" y="${y(GOALS.weight[1])}" width="${W - L - 6}" height="${y(GOALS.weight[0]) - y(GOALS.weight[1])}" fill="var(--soft)"/>
     ${grid.map(v => `<line x1="${L}" x2="${W - 6}" y1="${y(v)}" y2="${y(v)}" stroke="var(--faint)"/><text x="${L - 6}" y="${y(v) + 4}" font-size="11" text-anchor="end" fill="var(--gray)">${v}</text>`).join("")}
     ${pts.map((p, i) => p.w == null ? "" : `<circle cx="${x(i)}" cy="${y(p.w)}" r="2.5" fill="var(--gray)" opacity=".55"/>`).join("")}
-    <polyline points="${pts.map((p, i) => x(i) + "," + y(p.t)).join(" ")}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>
+    <polyline points="${pts.map((p, i) => x(i) + "," + y(p.t)).join(" ")}" fill="none" stroke="#E6F53F" stroke-width="2.5" stroke-linejoin="round"/>
     <text x="${L}" y="${H - 4}" font-size="11" fill="var(--gray)">${fmt(pts[0].k, { month: "short", day: "numeric" })}</text><text x="${W - 6}" y="${H - 4}" font-size="11" text-anchor="end" fill="var(--gray)">Today</text></svg>`;
 }
 function renderWeight() {
