@@ -360,7 +360,7 @@ const CLIENT_ID = "170034132802-dd09dnnpqj07uq22dst1iv8te7mhllkk.apps.googleuser
 const API = "https://health.googleapis.com/v4/users/me/dataTypes/";
 const SCOPES = ["activity_and_fitness", "nutrition", "health_metrics_and_measurements"].map(s => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`).join(" ");
 const DAYS = 28;
-const APP_VERSION = "2026-12-20.5"; // bump on every release: open apps compare it and reload
+const APP_VERSION = "2026-12-20.6"; // bump on every release: open apps compare it and reload
 
 // ===== Dates =====
 const pad = n => String(n).padStart(2, "0");
@@ -619,8 +619,13 @@ async function searchFoods(src, q) {
     sheet && (sheet.note = "USDA isn't answering right now, so these come from Open Food Facts."); return alt; } }
   if (src === "brands") {
     if (/^\d{8,14}$/.test(q)) { const j = await (await fetch(`https://world.openfoodfacts.org/api/v2/product/${q}.json?fields=code,product_name,brands,nutriments,serving_size,serving_quantity`)).json(); return j.product ? [offFood({ ...j.product, code: q })].filter(Boolean) : []; }
-    const u = "https://world.openfoodfacts.org/cgi/search.pl?" + new URLSearchParams({ search_terms: q, search_simple: 1, action: "process", json: 1, page_size: 25, fields: "code,product_name,brands,nutriments,serving_size,serving_quantity" });
-    const r = await fetch(u); if (!r.ok) throw new Error("Open Food Facts is busy (" + r.status + "). Try again in a minute.");
+    // Open Food Facts' newer search service is much more reliable than the old one, which often answers "busy" (503); keep the old one as a backup
+    const fields = "code,product_name,brands,nutriments,serving_size,serving_quantity";
+    try { const r = await fetch("https://search.openfoodfacts.org/search?" + new URLSearchParams({ q, page_size: 25, langs: "en", fields }));
+      if (r.ok) { const j = await r.json(); if (Array.isArray(j.hits)) return j.hits.map(h => offFood({ ...h, product_name: typeof h.product_name === "string" ? h.product_name : h.product_name?.en || Object.values(h.product_name || {})[0],
+        brands: (Array.isArray(h.brands) ? h.brands : [h.brands || ""]).map(b => String(b).replace(/^[a-z]{2}:/, "")).join(", ") })).filter(Boolean); } } catch {}
+    const r = await fetch("https://world.openfoodfacts.org/cgi/search.pl?" + new URLSearchParams({ search_terms: q, search_simple: 1, action: "process", json: 1, page_size: 25, fields })).catch(() => null);
+    if (!r || !r.ok) throw new Error("Open Food Facts is busy" + (r ? " (" + r.status + ")" : "") + ". Try again in a minute.");
     return ((await r.json()).products || []).map(offFood).filter(Boolean);
   }
   throw new Error("Unknown source");
