@@ -431,7 +431,8 @@ const nutrient = (nl, name) => { const it = (nl?.nutrients || []).find(n => n.nu
 async function call(url, body, method) {
   const r = await fetch(url, { method: method || (body ? "POST" : "GET"), headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(j.error?.message || ("HTTP " + r.status)); e.status = r.status; throw e; }
+  if (!r.ok) { const fv = (j.error?.details || []).flatMap(d => d.fieldViolations || []).map(v => [v.field, v.description].filter(Boolean).join(": ")).join("; ");
+    const e = new Error((j.error?.message || ("HTTP " + r.status)) + (fv ? " (" + fv + ")" : "")); e.status = r.status; throw e; }
   return j;
 }
 async function dailyRollUp(type, days) {
@@ -524,13 +525,23 @@ async function loadFix(k) {
   catch (e) { if (e.status === 401) token = null; fx = { day: k, err: e.status === 401 ? "Signed out. Tap Sync now, then try again." : "Couldn't load entries: " + e.message }; }
   render();
 }
+async function delPoint(name) {
+  // Google's docs don't pin down one form, so try the documented variants in turn and report what each said.
+  const H = "https://health.googleapis.com/v4/", parent = name.split("/dataPoints/")[0], id = name.split("/dataPoints/")[1], type = parent.split("/dataTypes/")[1];
+  const meName = "users/me/dataTypes/" + type + "/dataPoints/" + id;
+  const tries = [[parent, [name]], ["users/me/dataTypes/" + type, [meName]], ["users/me/dataTypes/-", [meName]], [parent, [id]]], seen = new Set(), errs = [];
+  for (const [par, names] of tries) { const key = par + "|" + names[0]; if (seen.has(key)) continue; seen.add(key);
+    try { return await call(H + par + "/dataPoints:batchDelete", { names }); }
+    catch (e) { if (e.status !== 400) throw e; errs.push(e.message); } }
+  throw new Error(errs[0] + " — entry: " + name);
+}
 async function fixAction(kind, name) {
   const k = fx.day; fx.busy = name; fx.arm = null; render();
   try {
     await writeToken(); S.settings.canEdit = true; persist("settings");
     if (kind === "save") { const p = fx.ex.find(x => x.name === name), t = fx.pick[name], ex = { ...p.exercise, exerciseType: t, displayName: typeName(t) };
       delete ex.createTime; delete ex.updateTime; await call("https://health.googleapis.com/v4/" + name, { name, exercise: ex }, "PATCH"); toast("Workout changed to " + typeName(t)); }
-    else { const parent = name.split("/dataPoints/")[0]; await call("https://health.googleapis.com/v4/" + parent + "/dataPoints:batchDelete", { names: [name] }); toast("Entry deleted"); }
+    else { await delPoint(name); toast("Entry deleted"); }
   } catch (e) { fx.busy = null; fx.msg = e.message || "Couldn't change it. Try again."; return render(); }
   await new Promise(r => setTimeout(r, 1200)); await loadFix(k); sync();
 }
