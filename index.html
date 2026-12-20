@@ -542,7 +542,7 @@ async function fixAction(kind, name) {
     if (kind === "save") { const p = fx.ex.find(x => x.name === name), t = fx.pick[name], ex = { ...p.exercise, exerciseType: t, displayName: typeName(t) };
       delete ex.createTime; delete ex.updateTime; await call("https://health.googleapis.com/v4/" + name, { name, exercise: ex }, "PATCH"); toast("Workout changed to " + typeName(t)); }
     else { await delPoint(name); toast("Entry deleted"); }
-  } catch (e) { fx.busy = null; fx.msg = e.message || "Couldn't change it. Try again."; return render(); }
+  } catch (e) { fx.busy = null; fx.msg = /other API clients|Unowned/i.test(e.message || "") ? "Google only lets an app change entries that it created itself. This one came from Fitbit, so change or delete it in the Fitbit app." : e.message || "Couldn't change it. Try again."; return render(); }
   await new Promise(r => setTimeout(r, 1200)); await loadFix(k); sync();
 }
 const fixBox = () => { const k = view, on = fx && fx.day === k, row = (label, sub, controls) => `<div class="item"><div class="what"><b>${label}</b><span class="small gray">${sub}</span></div>${controls}</div>`;
