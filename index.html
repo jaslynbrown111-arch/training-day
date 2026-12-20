@@ -349,7 +349,7 @@ function dayInfo(x) { const d = normDay(x), f = d.focus.map(v => FOCUS_NAME[v]);
   const name = d.type === "rest" ? "Rest day" : d.type === "active" ? (f.length ? "Active rest · " + f.join(" + ").toLowerCase() : "Active rest") : f.length ? f.join(" + ") : "Cardio day";
   return { ...d, name, rest: d.type === "rest", active: d.type === "active" }; }
 const DAY_WEIGHT = { train: 1, active: 0.6, rest: 0 };
-const DEFAULT_GOALS = { steps: 7000, protein: 90, fiber: 20, sugar: 25, fat: 65, deficit: [250, 500], weight: [128, 130] }; // starting goals; change them in the app under More → Goals
+const DEFAULT_GOALS = { steps: 7000, protein: 90, fiber: 20, sugar: 25, fatPct: 30, deficit: [250, 500], weight: [128, 130] }; // starting goals; change them in the app under More → Goals
 let GOALS = DEFAULT_GOALS;
 const PRIOR_FACTOR = 0.83;   // from your Jan–Mar sheet: real loss was ~83% of Fitbit's deficit. Replaced once the app has your new data.
 const NUDGE_HOUR = 19, REACH = 6, LB_KCAL = 3500;
@@ -386,6 +386,7 @@ const factorOf = (food, qty, unit) => /^p\d+$/.test(unit || "") ? qty * (food.po
 const dayFood = k => S.food[k] || [];
 const fitFood = k => S.days[k]?.ff || null; // what you logged in the Fitbit app that day
 const dayTotals = k => dayFood(k).reduce((a, e) => addN(a, e.n), addN(zero(), fitFood(k)));
+const fatPct = n => n.k > 0 ? n.fa * 9 / n.k * 100 : 0; // share of calories from fat
 const logged = k => dayFood(k).length > 0 || !!fitFood(k);
 
 // ===== Checks =====
@@ -700,7 +701,7 @@ function renderToday() {
   <section class="card"><div class="row between"><h2>Calories${off === 0 ? ' <span class="small gray" style="font-weight:400">so far</span>' : ""}</h2>${onT ? '<span class="tag">on target</span>' : ""}</div>
     <div class="stats"><div class="stat"><span class="small gray">Burned</span><b>${kcal(out)}</b></div><div class="stat"><span class="small gray">Eaten</span><b>${logged(k) ? kcal(tot.k) : "–"}</b></div>
       <div class="stat"><span class="small gray">Real deficit</span><b>${real == null ? "–" : r0(real).toLocaleString()}</b></div></div>
-    <p class="small gray">Goal ${GOALS.deficit[0]}–${GOALS.deficit[1]} · Fitbit says ${def == null ? "–" : r0(def).toLocaleString()}, real ≈ ${Math.round(cb.factor * 100)}% of that${cb.ready ? " (learned)" : ""}${logged(k) ? ` · Added sugar <span class="${tot.as > GOALS.sugar ? "warn" : ""}">${r0(tot.as)}/${GOALS.sugar} g</span> · Fat <span class="${tot.fa > GOALS.fat ? "warn" : ""}">${r0(tot.fa)}/${GOALS.fat} g</span>` : ""}</p></section>
+    <p class="small gray">Goal ${GOALS.deficit[0]}–${GOALS.deficit[1]} · Fitbit says ${def == null ? "–" : r0(def).toLocaleString()}, real ≈ ${Math.round(cb.factor * 100)}% of that${cb.ready ? " (learned)" : ""}${logged(k) ? ` · Added sugar <span class="${tot.as > GOALS.sugar ? "warn" : ""}">${r0(tot.as)}/${GOALS.sugar} g</span> · Fat <span class="${fatPct(tot) > GOALS.fatPct ? "warn" : ""}">${r0(fatPct(tot))}%/${GOALS.fatPct}% of cal</span>` : ""}</p></section>
   ${progressCard(k, off, mon, strip, done, sessions, li)}`;
 }
 
@@ -756,7 +757,7 @@ function renderFood() {
   return `
   <section class="card"><div class="row between"><h2>${dayLabel(k)}</h2>${dayNav()}</div>
     <div class="stats"><div class="stat"><span class="small gray">Eaten</span><b>${r0(tot.k).toLocaleString()}</b></div><div class="stat"><span class="small gray">Sugar</span><b>${r0(tot.su)} g</b></div><div class="stat"><span class="small gray">Carbs/fat</span><b>${r0(tot.c)}/${r0(tot.fa)}</b></div></div>
-    <div style="display:grid;gap:10px;margin-top:12px">${bar(tot.p, GOALS.protein, "Protein")}${bar(tot.fi, GOALS.fiber, "Fiber")}${bar(tot.as, GOALS.sugar, "Added sugar", 1)}${bar(tot.fa, GOALS.fat, "Fat", 1)}</div>${fitFood(k)?.su ? '<p class="small gray">Fitbit only shares total sugar, so foods logged in the Fitbit app don\'t count toward added sugar.</p>' : ""}</section>
+    <div style="display:grid;gap:10px;margin-top:12px">${bar(tot.p, GOALS.protein, "Protein")}${bar(tot.fi, GOALS.fiber, "Fiber")}${bar(tot.as, GOALS.sugar, "Added sugar", 1)}${(() => { const v = fatPct(tot), over = v > GOALS.fatPct; return `<div><div class="row between small"><span>Fat <span class="gray">(${r0(tot.fa)} g)</span></span><span class="${over ? "warn" : "gray"}">${r0(v)}% / ${GOALS.fatPct}% of calories max</span></div><div class="bar"><i class="${over ? "over" : ""}" style="width:${Math.min(100, v / GOALS.fatPct * 100)}%"></i></div></div>`; })()}</div>${fitFood(k)?.su ? '<p class="small gray">Fitbit only shares total sugar, so foods logged in the Fitbit app don\'t count toward added sugar.</p>' : ""}</section>
   <button class="btn wide" data-add="log">Add food</button>
   <section class="card">${fit + meals || '<p class="gray" style="margin:0">Nothing logged for this day yet.</p>'}</section>
   <section class="card"><div class="row between"><h2>Recipes</h2><button class="btn alt" data-newrc="1">New recipe</button></div>
@@ -791,7 +792,7 @@ function renderWeight() {
   for (let i = 0; i < 6; i++) { const a = addDays(sun, -7 * i), e = addDays(a, 6), ds = Array.from({ length: 7 }, (_, j) => addDays(a, j)).filter(d => d <= today());
     const both = ds.filter(d => logged(d) && S.days[d]?.out), inn = ds.filter(logged).reduce((s, d) => s + dayTotals(d).k, 0), out = ds.filter(d => S.days[d]?.out).reduce((s, d) => s + S.days[d].out, 0);
     const def = both.reduce((s, d) => s + S.days[d].out - dayTotals(d).k, 0), t1 = tAt(e > today() ? today() : e), t0 = tAt(addDays(a, -1));
-    if (!inn && !out && t1 == null) continue;
+    if (!inn && t1 == null) continue; // burn alone isn't useful here: a week needs food logs or weigh-ins
     weeks.push(`<tr><td>${fmt(a, { month: "numeric", day: "numeric" })}</td><td>${inn ? r0(inn).toLocaleString() : "–"}</td><td>${out ? r0(out).toLocaleString() : "–"}</td><td>${both.length ? r0(def).toLocaleString() : "–"}</td>
       <td>${both.length ? "−" + r1(def * cb.factor / LB_KCAL) : "–"}</td><td>${t1 != null && t0 != null ? (t1 - t0 <= 0 ? "−" : "+") + r1(Math.abs(t1 - t0)) : "–"}</td></tr>`); }
   const recent = Object.entries(S.weights).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 7).map(([k, w]) => `<div class="item"><div class="what">${dayLabel(k)}</div><div class="num">${w} lb</div><button class="icon" data-delw="${k}" aria-label="Remove weigh-in for ${dayLabel(k)}">${xIcon}</button></div>`).join("");
@@ -821,10 +822,10 @@ const planForm = () => { const fit = S.settings.fit || "maintain";
 function renderMore() {
   const rows = [
     ["plan", "Weekly plan", ((S.settings.fit || "maintain") === "improve" ? "Improve" : "Maintain") + " fitness · " + PLAN.filter(p => p.type === "train").length + " training, " + PLAN.filter(p => p.active).length + " active rest", planForm],
-    ["goals", "Goals", `${GOALS.steps.toLocaleString()} steps · ${GOALS.protein} g protein · ${GOALS.fiber} g fiber · ≤${GOALS.sugar} g added sugar · ≤${GOALS.fat} g fat`, () => `<p class="small gray">The checklist, calorie card and weight page all follow these.</p>
+    ["goals", "Goals", `${GOALS.steps.toLocaleString()} steps · ${GOALS.protein} g protein · ${GOALS.fiber} g fiber · ≤${GOALS.sugar} g added sugar · ≤${GOALS.fatPct}% fat`, () => `<p class="small gray">The checklist, calorie card and weight page all follow these.</p>
     <form id="gform" style="display:grid;gap:10px;margin-top:10px">
       <div class="three"><label class="field"><span>Steps</span><input id="gSteps" inputmode="numeric" value="${GOALS.steps}"></label><label class="field"><span>Protein (g)</span><input id="gP" inputmode="numeric" value="${GOALS.protein}"></label><label class="field"><span>Fiber (g)</span><input id="gF" inputmode="numeric" value="${GOALS.fiber}"></label></div>
-      <div class="two"><label class="field"><span>Added sugar max (g)</span><input id="gSu" inputmode="numeric" value="${GOALS.sugar}"></label><label class="field"><span>Fat max (g)</span><input id="gFa" inputmode="numeric" value="${GOALS.fat}"></label></div>
+      <div class="two"><label class="field"><span>Added sugar max (g)</span><input id="gSu" inputmode="numeric" value="${GOALS.sugar}"></label><label class="field"><span>Fat max (% of calories)</span><input id="gFa" inputmode="numeric" value="${GOALS.fatPct}"></label></div>
       <div class="two"><label class="field"><span>Deficit from (cal)</span><input id="gD0" inputmode="numeric" value="${GOALS.deficit[0]}"></label><label class="field"><span>Deficit to (cal)</span><input id="gD1" inputmode="numeric" value="${GOALS.deficit[1]}"></label></div>
       <div class="two"><label class="field"><span>Goal weight from (lb)</span><input id="gW0" inputmode="decimal" value="${GOALS.weight[0]}"></label><label class="field"><span>Goal weight to (lb)</span><input id="gW1" inputmode="decimal" value="${GOALS.weight[1]}"></label></div>
       <div class="row"><button class="btn" type="submit">Save goals</button>${S.settings.goals ? '<button class="btn alt" type="button" data-goalreset="1">Reset</button>' : ""}</div></form>`],
@@ -992,8 +993,8 @@ document.addEventListener("change", async e => {
 document.addEventListener("submit", async e => {
   e.preventDefault(); const id = e.target.id;
   if (id === "wform") { const v = parseFloat($("#wIn").value); if (!(v > 50 && v < 600)) return toast("Enter your weight in pounds"); S.weights[today()] = r1(v); if (S.days[today()]) { delete S.days[today()].lbFit; persist("days"); } persist("weights"); toast("Weight saved"); render(); }
-  if (id === "gform") { const v = x => parseFloat($(x).value), g = { steps: Math.round(v("#gSteps")), protein: Math.round(v("#gP")), fiber: Math.round(v("#gF")), sugar: Math.round(v("#gSu")), fat: Math.round(v("#gFa")), deficit: [Math.round(v("#gD0")), Math.round(v("#gD1"))], weight: [v("#gW0"), v("#gW1")] };
-    if (!(g.steps > 0 && g.protein > 0 && g.fiber > 0 && g.sugar > 0 && g.fat > 0)) return toast("Each goal needs a number above 0");
+  if (id === "gform") { const v = x => parseFloat($(x).value), g = { steps: Math.round(v("#gSteps")), protein: Math.round(v("#gP")), fiber: Math.round(v("#gF")), sugar: Math.round(v("#gSu")), fatPct: Math.round(v("#gFa")), deficit: [Math.round(v("#gD0")), Math.round(v("#gD1"))], weight: [v("#gW0"), v("#gW1")] };
+    if (!(g.steps > 0 && g.protein > 0 && g.fiber > 0 && g.sugar > 0 && g.fatPct > 0 && g.fatPct <= 100)) return toast("Each goal needs a number above 0");
     if (!(g.deficit[0] >= 0 && g.deficit[1] >= g.deficit[0])) return toast("Deficit: the second number should be the bigger one");
     if (!(g.weight[0] > 50 && g.weight[1] >= g.weight[0] && g.weight[1] < 600)) return toast("Goal weight: enter a range in pounds, smaller number first");
     S.settings.goals = g; persist("settings"); toast("Goals saved"); render(); }
