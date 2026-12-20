@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Training Day">
@@ -1037,6 +1038,12 @@ function sampleData() {
 
 if (new URLSearchParams(location.search).has("demo")) { demo = true; S = sampleData(); }
 render();
+// GitHub Pages lets phones cache the page for 10 minutes, and Home Screen apps hold on longer.
+// So on open (and when coming back to the app) ask for the newest copy and reload if it changed.
+const APP_VERSION = "2026-12-20.1";
+async function checkUpdate() { try { const t = await (await fetch(location.pathname + "?check=" + Date.now(), { cache: "no-store" })).text(), v = (t.match(/APP_VERSION = "([^"]+)"/) || [])[1];
+  if (v && v !== APP_VERSION && !sheet && !syncing) location.replace(location.pathname + "?v=" + encodeURIComponent(v) + location.hash); } catch {} }
+if (location.protocol.startsWith("http")) { checkUpdate(); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); }); }
 if (!silentSignIn() && token && !demo && Date.now() - (S.settings.syncedAt || 0) > 10 * 60000) sync();
 { const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true; document.head.appendChild(s); }
 }
