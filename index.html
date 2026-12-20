@@ -618,13 +618,20 @@ async function searchFoods(src, q) {
     const r = await fetch(u); if (!r.ok) throw new Error("Open Food Facts is busy (" + r.status + "). Try again in a minute.");
     return ((await r.json()).products || []).map(offFood).filter(Boolean);
   }
-  const key = S.settings.usdaKey || "DEMO_KEY";
-  const base = "https://api.nal.usda.gov/fdc/v1/foods/search?api_key=" + encodeURIComponent(key);
-  let r = await fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q, dataType: ["Foundation", "SR Legacy", "Survey (FNDDS)"], pageSize: 25 }) }).catch(() => null);
-  if (!r || r.status === 400) r = await fetch(base + "&" + new URLSearchParams({ query: q, pageSize: 25 }) + "&dataType=Foundation&dataType=SR%20Legacy");
-  if (r.status === 429 || r.status === 403) throw new Error("USDA search limit reached. Add your free USDA key under More.");
-  if (!r.ok) throw new Error("USDA search failed (" + r.status + ").");
-  return ((await r.json()).foods || []).map(fdcFood).filter(Boolean);
+  // USDA: cache each search for a week, retry a hiccup once, and say clearly when the shared key has run out
+  const ck = "td.usda." + q.toLowerCase(); try { const c = JSON.parse(localStorage.getItem(ck) || "null"); if (c && Date.now() - c.at < 7 * 864e5) return c.foods.map(fdcFood).filter(Boolean); } catch {}
+  const key = S.settings.usdaKey || "DEMO_KEY", base = "https://api.nal.usda.gov/fdc/v1/foods/search?api_key=" + encodeURIComponent(key);
+  const get = () => fetch(base + "&" + new URLSearchParams({ query: q, pageSize: 25 }) + "&dataType=Foundation&dataType=SR%20Legacy&dataType=Survey%20%28FNDDS%29").catch(() => null);
+  const post = () => fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q, dataType: ["Foundation", "SR Legacy", "Survey (FNDDS)"], pageSize: 25 }) }).catch(() => null);
+  let r = await post();
+  if (!r || r.status === 400) r = await get();
+  if (!r || r.status >= 500) { await new Promise(x => setTimeout(x, 1200)); r = await post() || await get(); }
+  if (!r) throw new Error("Couldn't reach USDA. Check your connection and try again.");
+  if (r.status === 429 || r.status === 403) throw new Error(key === "DEMO_KEY" ? "The shared USDA key has run out for now. Add your own free key under More → USDA key and this stops happening." : "USDA says your key is over its limit or not valid. Check it under More → USDA key.");
+  if (!r.ok) throw new Error("USDA search failed (" + r.status + "). Try again in a moment.");
+  const foods = (await r.json()).foods || [];
+  try { localStorage.setItem(ck, JSON.stringify({ at: Date.now(), foods: foods.map(f => ({ fdcId: f.fdcId, description: f.description, dataType: f.dataType, foodNutrients: (f.foodNutrients || []).filter(n => ["203","204","205","208","269","291","539","2000","957","958"].includes(String(n.nutrientNumber))).map(n => ({ nutrientNumber: n.nutrientNumber, value: n.value, unitName: n.unitName })), foodMeasures: f.foodMeasures })) })); } catch {}
+  return foods.map(fdcFood).filter(Boolean);
 }
 const recipeFood = rc => { const t = rc.items.reduce((a, it) => addN(a, it.n), zero()); const s = Math.max(1, rc.servings || 1);
   return rc.totalG > 0 ? { id: "rc:" + rc.id, name: rc.name, brand: "Recipe", n: scaleN(t, 100 / rc.totalG), serv: { g: rc.totalG / s, label: "1 serving" }, recipe: true }
@@ -1045,7 +1052,7 @@ if (new URLSearchParams(location.search).has("demo")) { demo = true; S = sampleD
 render();
 // GitHub Pages lets phones cache the page for 10 minutes, and Home Screen apps hold on longer.
 // So on open (and when coming back to the app) ask for the newest copy and reload if it changed.
-const APP_VERSION = "2026-12-20.2";
+const APP_VERSION = "2026-12-20.3";
 async function checkUpdate() { try { const t = await (await fetch(location.pathname + "?check=" + Date.now(), { cache: "no-store" })).text(), v = (t.match(/APP_VERSION = "([^"]+)"/) || [])[1];
   if (v && v !== APP_VERSION && !sheet && !syncing) location.replace(location.pathname + "?v=" + encodeURIComponent(v) + location.hash); } catch {} }
 if (location.protocol.startsWith("http")) { checkUpdate(); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); }); }
