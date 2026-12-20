@@ -517,7 +517,9 @@ async function sync() {
   if (fx?.day && !fx.loading) loadFix(fx.day); // refresh the Fix list so entries deleted in Fitbit disappear there too
   backfill();
 }
+const standalone = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
 function signIn() {
+  if (standalone() && location.protocol === "https:") { location.assign("https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: redirectURI(), response_type: "token", scope: SCOPES, include_granted_scopes: "true", state: "td-signin", ...(S.settings.signedIn ? {} : { prompt: "consent" }) })); return; }
   if (!window.google?.accounts?.oauth2) return setSync("Google sign-in is still loading. Try again in a moment.", true);
   tokenClient ??= google.accounts.oauth2.initTokenClient({ client_id: CLIENT_ID, scope: SCOPES, callback: r => { if (r.error) return setSync("Sign-in failed: " + r.error, true); saveTok(r.access_token, r.expires_in); S.settings.signedIn = true; persist("settings"); sync(); } });
   tokenClient.requestAccessToken({ prompt: S.settings.signedIn ? "" : "consent" });
@@ -633,12 +635,15 @@ const remember = f => { if (f.recipe) return; S.recents = [f, ...S.recents.filte
 // ----- Stay signed in: keep Google's 1-hour sign-in between visits, and renew it with a quick hop to Google (no popup) -----
 function saveTok(t, sec) { token = t; S.settings.tok = { t, until: Date.now() + ((+sec || 3600) - 120) * 1000 }; persist("settings"); }
 (() => { const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get("state") === "td-silent") { if (h.get("access_token")) { saveTok(h.get("access_token"), h.get("expires_in")); S.settings.signedIn = true; persist("settings"); }
+  const st = h.get("state");
+  if (st === "td-silent" || st === "td-signin") {
+    if (h.get("access_token")) { saveTok(h.get("access_token"), h.get("expires_in")); S.settings.signedIn = true; S.settings.redirectOK = true; persist("settings"); if (st === "td-signin") setTimeout(() => sync(), 0); }
+    else if (st === "td-signin") setTimeout(() => setSync("Google sign-in didn't finish" + (h.get("error") ? " (" + h.get("error") + ")" : "") + ". Tap Sync to try again.", true), 0);
     try { history.replaceState(null, "", location.pathname + location.search); } catch {} }
   const tk = S.settings.tok; if (!token && tk && tk.until > Date.now()) token = tk.t; })();
 const redirectURI = () => location.origin + location.pathname;
 function silentSignIn() {
-  if (token || demo || !S.settings.signedIn || !S.settings.stay || location.protocol !== "https:") return false;
+  if (token || demo || !S.settings.signedIn || !S.settings.stay || !S.settings.redirectOK || location.protocol !== "https:") return false;
   try { if (Date.now() - (+sessionStorage.getItem("td.silent") || 0) < 5 * 60000) return false; sessionStorage.setItem("td.silent", Date.now()); } catch { return false; }
   location.replace("https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: redirectURI(), response_type: "token", scope: SCOPES, prompt: "none", include_granted_scopes: "true", state: "td-silent" }));
   return true;
@@ -1040,7 +1045,7 @@ if (new URLSearchParams(location.search).has("demo")) { demo = true; S = sampleD
 render();
 // GitHub Pages lets phones cache the page for 10 minutes, and Home Screen apps hold on longer.
 // So on open (and when coming back to the app) ask for the newest copy and reload if it changed.
-const APP_VERSION = "2026-12-20.1";
+const APP_VERSION = "2026-12-20.2";
 async function checkUpdate() { try { const t = await (await fetch(location.pathname + "?check=" + Date.now(), { cache: "no-store" })).text(), v = (t.match(/APP_VERSION = "([^"]+)"/) || [])[1];
   if (v && v !== APP_VERSION && !sheet && !syncing) location.replace(location.pathname + "?v=" + encodeURIComponent(v) + location.hash); } catch {} }
 if (location.protocol.startsWith("http")) { checkUpdate(); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); }); }
