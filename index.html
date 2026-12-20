@@ -360,6 +360,7 @@ const CLIENT_ID = "170034132802-dd09dnnpqj07uq22dst1iv8te7mhllkk.apps.googleuser
 const API = "https://health.googleapis.com/v4/users/me/dataTypes/";
 const SCOPES = ["activity_and_fitness", "nutrition", "health_metrics_and_measurements"].map(s => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`).join(" ");
 const DAYS = 28;
+const APP_VERSION = "2026-12-20.5"; // bump on every release: open apps compare it and reload
 
 // ===== Dates =====
 const pad = n => String(n).padStart(2, "0");
@@ -612,12 +613,19 @@ const fdcFood = f => { const g = (...ids) => { for (const id of ids) { const x =
     .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99)).map(m => ({ label: m.disseminationText.trim(), g: m.gramWeight })).filter(m => !seen.has(m.label) && seen.add(m.label)).slice(0, 8);
   return { id: "fdc:" + f.fdcId, name, brand: "USDA", n: { k, p: g("203"), fi: g("291"), su: g("269", "2000"), c: g("205"), fa: g("204"), as: g("539") }, serv: portions[0] || null, portions }; };
 async function searchFoods(src, q) {
+  if (src === "basics") { try { return await usdaSearch(q); } catch (e) {
+    if (/limit|key/i.test(e.message)) throw e; // a key problem the person can fix: say so
+    const alt = await searchFoods("brands", q).catch(() => null); if (!alt?.length) throw e;
+    sheet && (sheet.note = "USDA isn't answering right now, so these come from Open Food Facts."); return alt; } }
   if (src === "brands") {
     if (/^\d{8,14}$/.test(q)) { const j = await (await fetch(`https://world.openfoodfacts.org/api/v2/product/${q}.json?fields=code,product_name,brands,nutriments,serving_size,serving_quantity`)).json(); return j.product ? [offFood({ ...j.product, code: q })].filter(Boolean) : []; }
     const u = "https://world.openfoodfacts.org/cgi/search.pl?" + new URLSearchParams({ search_terms: q, search_simple: 1, action: "process", json: 1, page_size: 25, fields: "code,product_name,brands,nutriments,serving_size,serving_quantity" });
     const r = await fetch(u); if (!r.ok) throw new Error("Open Food Facts is busy (" + r.status + "). Try again in a minute.");
     return ((await r.json()).products || []).map(offFood).filter(Boolean);
   }
+  throw new Error("Unknown source");
+}
+async function usdaSearch(q) {
   // USDA: cache each search for a week, retry a hiccup once, and say clearly when the shared key has run out
   const ck = "td.usda." + q.toLowerCase(); try { const c = JSON.parse(localStorage.getItem(ck) || "null"); if (c && Date.now() - c.at < 7 * 864e5) return c.foods.map(fdcFood).filter(Boolean); } catch {}
   const key = S.settings.usdaKey || "DEMO_KEY", base = "https://api.nal.usda.gov/fdc/v1/foods/search?api_key=" + encodeURIComponent(key);
@@ -857,7 +865,8 @@ function renderMore() {
     <div class="row between" style="margin-top:12px"><span><span style="display:block">Stay signed in</span><span class="small gray">Renews Google sign-in when you open the app</span></span><button class="switch" role="switch" aria-checked="${!!S.settings.stay}" aria-label="Stay signed in" data-stay="1"></button></div>
     ${S.settings.stay ? `<p class="small gray">One-time setup: in Google Cloud → Credentials → your web Client ID, add <b>${esc(redirectURI())}</b> under Authorized redirect URIs.</p>` : ""}</section>
   <section class="card"><div class="row between"><h2>Appearance</h2><div class="seg" role="group" aria-label="Appearance" style="width:200px">${[["", "Auto"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button class="${look === v ? "sel" : ""}" data-look="${v || "auto"}" aria-pressed="${look === v}">${l}</button>`).join("")}</div></div></section>
-  <section class="card" style="padding-top:2px;padding-bottom:2px">${rows.map(([id, title, sum, body]) => `<button class="mrow" data-row="${id}" aria-expanded="${openRow === id}"><span><b>${title}</b><span class="small gray">${esc(sum)}</span></span>${chev}</button>${openRow === id ? `<div class="mbody">${body()}</div>` : ""}`).join("")}</section>`;
+  <section class="card" style="padding-top:2px;padding-bottom:2px">${rows.map(([id, title, sum, body]) => `<button class="mrow" data-row="${id}" aria-expanded="${openRow === id}"><span><b>${title}</b><span class="small gray">${esc(sum)}</span></span>${chev}</button>${openRow === id ? `<div class="mbody">${body()}</div>` : ""}`).join("")}</section>
+  <p class="small gray" style="text-align:center">Version ${APP_VERSION}</p>`;
 }
 
 // ===== Sheets (add food, amount, recipe, custom food) =====
@@ -878,7 +887,7 @@ function renderSheet() {
       <form class="row" id="sform"><input id="sq" type="search" enterkeyhint="search" value="${esc(s.q || "")}" placeholder="${s.src === "brands" ? "Brand and product, or barcode number" : s.src === "basics" ? "e.g. chicken breast raw, olive oil" : "Search your foods and recipes"}" aria-label="Search foods"><button class="btn" type="submit">Search</button></form>
       <section class="card" style="padding-top:6px;padding-bottom:6px">${s.busy ? '<p class="gray">Searching…</p>' : s.err ? `<p class="warn">${esc(s.err)}</p>` : list.length ? list.map(foodRow).join("") : `<p class="gray">${s.src === "mine" ? "Foods you log show up here." : s.searched ? "No matches. Try other words, or add it yourself." : s.src === "brands" ? "Search Open Food Facts for packaged foods by brand." : "Search the USDA database for plain foods."}</p>`}</section>
       <button class="btn alt wide" data-custom="1">Add a food from its label</button>
-      ${s.src === "brands" ? '<p class="small gray">Food data from Open Food Facts, a free community database. Check the label if numbers look off.</p>' : s.src === "basics" ? '<p class="small gray">Food data from USDA FoodData Central, per 100 g.</p>' : ""}`;
+      ${s.note && s.src === "basics" ? `<p class="small warn">${esc(s.note)}</p>` : s.src === "brands" ? '<p class="small gray">Food data from Open Food Facts, a free community database. Check the label if numbers look off.</p>' : s.src === "basics" ? '<p class="small gray">Food data from USDA FoodData Central, per 100 g.</p>' : ""}`;
     setTimeout(() => $("#sq")?.focus(), 30);
   } else if (s.mode === "amount") {
     const f = s.food, units = f.unitOnly ? [["serv", "servings"]] : f.portions?.length ? [...f.portions.map((p, i) => ["p" + i, `× ${p.label} (${r0(p.g)} g)`]), ["g", "grams"], ["oz", "ounces"]]
@@ -1015,7 +1024,7 @@ document.addEventListener("submit", async e => {
     S.settings.goals = g; persist("settings"); toast("Goals saved"); render(); }
   if (id === "kform") { S.settings.usdaKey = $("#kIn").value.trim(); persist("settings"); toast("Key saved"); }
   if (id === "sform") { const s = sheet, q = $("#sq").value.trim(); s.q = q; if (s.src === "mine") return renderSheet(); if (!q) return;
-    s.busy = true; s.err = null; renderSheet();
+    s.busy = true; s.err = null; s.note = null; renderSheet();
     try { s.results = await searchFoods(s.src, q); } catch (err) { s.err = err.message && !/fetch/i.test(err.message) ? err.message : "Couldn't reach the food database. Check your connection."; s.results = []; }
     s.busy = false; s.searched = true; if (sheet === s) renderSheet(); }
   if (id === "cform") { const v = x => { const n = parseFloat($(x).value); return isFinite(n) ? n : null; }, g = v("#cG"), s = sheet;
@@ -1054,7 +1063,6 @@ if (new URLSearchParams(location.search).has("demo")) { demo = true; S = sampleD
 render();
 // GitHub Pages lets phones cache the page for 10 minutes, and Home Screen apps hold on longer.
 // So on open (and when coming back to the app) ask for the newest copy and reload if it changed.
-const APP_VERSION = "2026-12-20.4";
 async function checkUpdate() { try { const t = await (await fetch(location.pathname + "?check=" + Date.now(), { cache: "no-store" })).text(), v = (t.match(/APP_VERSION = "([^"]+)"/) || [])[1];
   if (v && v !== APP_VERSION && !sheet && !syncing) location.replace(location.pathname + "?v=" + encodeURIComponent(v) + location.hash); } catch {} }
 if (location.protocol.startsWith("http")) { checkUpdate(); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); }); }
