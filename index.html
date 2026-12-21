@@ -364,7 +364,7 @@ const CLIENT_ID = "170034132802-dd09dnnpqj07uq22dst1iv8te7mhllkk.apps.googleuser
 const API = "https://health.googleapis.com/v4/users/me/dataTypes/";
 const SCOPES = ["activity_and_fitness", "nutrition", "health_metrics_and_measurements"].map(s => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`).join(" ");
 const DAYS = 28;
-const APP_VERSION = "2026-12-21.2"; // bump on every release: open apps compare it and reload
+const APP_VERSION = "2026-12-21.3"; // bump on every release: open apps compare it and reload
 
 // ===== Dates =====
 const pad = n => String(n).padStart(2, "0");
@@ -742,7 +742,7 @@ function renderToday() {
   <section class="card"><div class="row between"><h2>Calories${proj ? ' <span class="small gray" style="font-weight:400">by end of day</span>' : off === 0 ? ' <span class="small gray" style="font-weight:400">so far</span>' : ""}</h2>${onT ? '<span class="tag">on target</span>' : ""}</div>
     <div class="stats"><div class="stat"><span class="small gray">${proj ? "Burn, est." : "Burned"}</span><b>${kcal(out)}</b></div><div class="stat"><span class="small gray">Eaten</span><b>${logged(k) ? kcal(tot.k) : "–"}</b></div>
       <div class="stat"><span class="small gray">Real deficit</span><b>${real == null ? "–" : r0(real).toLocaleString()}</b></div></div>
-    <p class="small gray">${proj ? `${kcal(soFar)} burned so far, plus the rest of the day at your usual quiet pace · ` : ""}Goal ${GOALS.deficit[0]}–${GOALS.deficit[1]} · Fitbit says ${def == null ? "–" : r0(def).toLocaleString()}, real ≈ ${Math.round(cb.factor * 100)}% of that${cb.ready ? " (learned)" : ""}${logged(k) ? ` · Added sugar <span class="${tot.as > GOALS.sugar ? "warn" : ""}">${r0(tot.as)}/${GOALS.sugar} g</span> · Fat <span class="${fatPct(tot) > GOALS.fatPct ? "warn" : ""}">${r0(fatPct(tot))}%/${GOALS.fatPct}% of cal</span>` : ""}</p></section>
+</section>
   ${progressCard(k, off, mon, strip, done, sessions, li)}`;
 }
 
@@ -789,7 +789,10 @@ function progressCard(k, off, mon, strip, done, sessions, li) {
 
 // ===== Food =====
 function renderFood() {
-  const k = view, items = dayFood(k), tot = dayTotals(k);
+  const k = view, items = dayFood(k), tot = dayTotals(k), cb = calib(), out = projectedOut(k), soFar = S.days[k]?.out ?? null, proj = k === today() && out != null && out !== soFar;
+  const def = out != null && logged(k) ? out - tot.k : null, real = def != null ? def * cb.factor : null, onT = real != null && real >= GOALS.deficit[0] && real <= GOALS.deficit[1];
+  const deficitBox = `<div class="row between small" style="margin-top:12px"><span>Real deficit${onT ? ' <span class="tag">on target</span>' : ""}</span><span class="${real != null && !onT ? "warn" : "gray"}">${real == null ? "–" : r0(real).toLocaleString()} / ${GOALS.deficit[0]}–${GOALS.deficit[1]} goal</span></div>
+    <p class="small gray" style="margin:4px 0 0">Burn ${proj ? "by end of day ≈ " + kcal(out) + " (" + kcal(soFar) + " so far)" : kcal(out)}. Fitbit's deficit ${def == null ? "–" : r0(def).toLocaleString()} × ${Math.round(cb.factor * 100)}% ${cb.ready ? "(learned from your logs and weigh-ins)" : "(from your spring sheet until the app learns your burn)"}.</p>`;
   const meals = MEALS.map(m => { const es = items.map((e, i) => ({ e, i })).filter(x => (x.e.meal || "Snacks") === m); if (!es.length) return "";
     return `<h3>${m} · ${r0(es.reduce((a, x) => a + x.e.n.k, 0))} cal</h3>` + es.map(({ e, i }) => `<div class="item"><button class="what tapedit" data-edit="${i}" aria-label="Edit ${esc(e.name)}"><b>${esc(e.name)}</b><span class="small gray">${esc(e.amount)}${e.brand && e.brand !== "USDA" ? " · " + esc(e.brand) : ""}</span></button>
       <div class="num">${r0(e.n.k)} cal<br><span class="small gray">${r0(e.n.p)}p · ${r0(e.n.fi)}f</span></div><button class="icon" data-del="${i}" aria-label="Remove ${esc(e.name)}">${xIcon}</button></div>`).join(""); }).join("");
@@ -802,6 +805,7 @@ function renderFood() {
   return `
   <section class="card"><div class="row between"><h2>${dayLabel(k)}</h2>${dayNav()}</div>
     <div class="stats"><div class="stat"><span class="small gray">Eaten</span><b>${r0(tot.k).toLocaleString()}</b></div><div class="stat"><span class="small gray">Sugar</span><b>${r0(tot.su)} g</b></div><div class="stat"><span class="small gray">Carbs/fat</span><b>${r0(tot.c)}/${r0(tot.fa)}</b></div></div>
+    ${deficitBox}
     <div style="display:grid;gap:10px;margin-top:12px">${bar(tot.p, GOALS.protein, "Protein")}${bar(tot.fi, GOALS.fiber, "Fiber")}${bar(tot.as, GOALS.sugar, "Added sugar", 1)}${(() => { const v = fatPct(tot), over = v > GOALS.fatPct; return `<div><div class="row between small"><span>Fat <span class="gray">(${r0(tot.fa)} g)</span></span><span class="${over ? "warn" : "gray"}">${r0(v)}% / ${GOALS.fatPct}% of calories max</span></div><div class="bar"><i class="${over ? "over" : ""}" style="width:${Math.min(100, v / GOALS.fatPct * 100)}%"></i></div></div>`; })()}</div>${logged(k) && diff(k, today()) <= 0 ? `<button class="check${complete(k) ? " on" : ""}" data-fed="1" aria-pressed="${complete(k)}" style="margin-top:12px"><span class="box">${complete(k) ? tick : ""}</span><span><b>Done logging this day</b> <span class="gray small">helps the app learn your real burn</span></span></button>` : ""}${fitFood(k)?.su ? '<p class="small gray">Fitbit only shares total sugar, so foods logged in the Fitbit app don\'t count toward added sugar.</p>' : ""}</section>
   <button class="btn wide" data-add="log">Add food</button>
   <section class="card">${fit + meals || '<p class="gray" style="margin:0">Nothing logged for this day yet.</p>'}${meals ? '<p class="small gray" style="margin:8px 0 0">Tap a food to edit or duplicate it.</p>' : ""}</section>
