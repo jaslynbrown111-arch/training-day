@@ -297,6 +297,9 @@
   .prow input[type=checkbox] { width: 20px; height: 20px; accent-color: #E6F53F; }
   .nudge { border-color: #FFE08A80; } .nudge h2 { color: #FFE08A; }
   .seg.prog button { font-size: 13px; white-space: nowrap; }
+  .zbar { display: flex; gap: 2px; height: 8px; margin-top: 8px; } .zbar i { display: block; border-radius: 4px; min-width: 4px; }
+  .z0 { background: #FFFFFF59; } .z1 { background: #D9F45B99; } .z2 { background: #D9F45B; } .z3 { background: #FFB36B; }
+  .zdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: 0; }
   .tapedit { text-align: left; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; flex: 1; min-width: 0; }
   .slides { align-items: flex-start; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 12px -2px 0; }
   .slides::-webkit-scrollbar { display: none; }
@@ -361,7 +364,7 @@ const CLIENT_ID = "170034132802-dd09dnnpqj07uq22dst1iv8te7mhllkk.apps.googleuser
 const API = "https://health.googleapis.com/v4/users/me/dataTypes/";
 const SCOPES = ["activity_and_fitness", "nutrition", "health_metrics_and_measurements"].map(s => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`).join(" ");
 const DAYS = 28;
-const APP_VERSION = "2026-12-20.7"; // bump on every release: open apps compare it and reload
+const APP_VERSION = "2026-12-21.1"; // bump on every release: open apps compare it and reload
 
 // ===== Dates =====
 const pad = n => String(n).padStart(2, "0");
@@ -473,9 +476,11 @@ async function exercises(days, skip = 0) {
 }
 // one workout session -> day totals + the session's own stats for the Today card
 function addWorkout(day, p) { const x = p.exercise || {}, iv = x.interval || {}, ms = x.metricsSummary || {}; const k = civilKey(iv.civilStartTime) || (iv.startTime ? keyOf(new Date(iv.startTime)) : null); if (!k) return;
-  const m = Math.round((parseFloat(x.activeDuration) || 0) / 60), mm = num(ms.distanceMillimeters);
+  const m = Math.round((parseFloat(x.activeDuration) || 0) / 60), mm = num(ms.distanceMillimeters), hz = ms.heartRateZoneDurations || {}, dm = v => v == null ? 0 : Math.round((parseFloat(v.seconds ?? v) || 0) / 60);
+  const z = [dm(hz.lightTime), dm(hz.moderateTime), dm(hz.vigorousTime), dm(hz.peakTime)], pace = num(ms.averagePaceSecondsPerMeter), el = num(ms.elevationGainMillimeters);
   day(k).wmin = (day(k).wmin || 0) + m;
-  (day(k).wk ??= []).push({ n: x.displayName || typeName(x.exerciseType), m, at: iv.startTime || null, kc: num(ms.caloriesKcal), hr: num(ms.averageHeartRateBeatsPerMinute), az: num(ms.activeZoneMinutes), mi: mm ? r1(mm / 1609344) : null });
+  (day(k).wk ??= []).push({ n: x.displayName || typeName(x.exerciseType), m, at: iv.startTime || null, kc: num(ms.caloriesKcal), hr: num(ms.averageHeartRateBeatsPerMinute), az: num(ms.activeZoneMinutes), mi: mm ? r1(mm / 1609344) : null,
+    z: z.some(Boolean) ? z : null, pace: pace && mm ? pace * 1609.344 : null, st: num(ms.steps), ft: el ? Math.round(el / 304.8) : null });
 }
 // first sync: pull up to a year of steps, zone minutes and workouts so the 3-month and year views have history
 async function backfill() {
@@ -684,7 +689,8 @@ const dayNav = () => `<div class="row"><button class="icon" data-go="-1" aria-la
 const kcal = v => v == null ? "–" : r0(v).toLocaleString();
 
 // ===== Weekly heart-zone load (Fitbit active zone minutes) =====
-const zload = k => { const a = S.days[k]?.azm; return a ? a[0] + a[1] + a[2] : null; };
+// Active Zone Minutes the way Fitbit counts them: fat burn minutes count once, cardio and peak (vigorous) minutes count twice
+const zload = k => { const a = S.days[k]?.azm; return a ? a[0] + 2 * (a[1] + a[2]) : null; };
 let _li = null; // cached per render
 function loadInfo() { return _li ??= calcLoad(); }
 function calcLoad() {
@@ -737,7 +743,11 @@ function renderToday() {
 function workoutCard(k, off, future) {
   if (future) return ""; const d = S.days[k] || {}, wk = d.wk || [], z = zload(k), ct = cardioTarget(k);
   const when = iso => iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
-  const list = wk.length ? wk.map(w => `<div class="item"><div class="what"><b>${esc(w.n)}</b><span class="small gray">${[when(w.at), w.m ? w.m + " min" : "", w.kc != null ? r0(w.kc) + " cal" : "", w.hr ? r0(w.hr) + " bpm avg" : "", w.az ? r0(w.az) + " zone min" : "", w.mi ? w.mi + " mi" : ""].filter(Boolean).join(" · ")}</span></div></div>`).join("")
+  const paceTxt = sec => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}/mi`, ZN = ["Light", "Fat burn", "Cardio", "Peak"];
+  const zbar = z => { const tot = z.reduce((a, b) => a + b, 0) || 1; return `<div class="zbar" aria-hidden="true">${z.map((v, i) => v ? `<i class="z${i}" style="flex:${v / tot}" title="${ZN[i]}: ${v} min"></i>` : "").join("")}</div>
+      <p class="small gray" style="margin:4px 0 0">Minutes in zones: ${z.map((v, i) => v ? `<span class="zdot z${i}"></span>${ZN[i]} ${v}` : "").filter(Boolean).join(" · ")}</p>`; };
+  const list = wk.length ? wk.map(w => `<div class="item" style="display:block"><div class="what"><b>${esc(w.n)}</b><span class="small gray">${[when(w.at), w.m ? w.m + " min" : "", w.kc != null ? r0(w.kc) + " cal" : "", w.hr ? r0(w.hr) + " bpm avg" : "", w.az ? r0(w.az) + " zone min" : ""].filter(Boolean).join(" · ")}</span>
+      ${w.mi || w.st || w.ft ? `<span class="small gray">${[w.mi ? w.mi + " mi" : "", w.pace ? paceTxt(w.pace) : "", w.st ? r0(w.st).toLocaleString() + " steps" : "", w.ft ? w.ft + " ft climbed" : ""].filter(Boolean).join(" · ")}</span>` : ""}</div>${w.z ? zbar(w.z) : ""}</div>`).join("")
     : `<p class="small gray">${d.wmin ? d.wmin + " min logged. Sync again to see each session." : off === 0 ? "No workout logged yet today." : "No workout logged."}</p>`;
   return `<section class="card"><div class="row between"><h2>${off === 0 ? "Today's workout" : "Workout"}</h2>${d.wmin ? `<span class="small gray">${d.wmin} min</span>` : ""}</div>${list}
     <div class="stats"><div class="stat"><span class="small gray">Steps</span><b>${d.steps != null ? r0(d.steps).toLocaleString() : "–"}</b></div><div class="stat"><span class="small gray">Zone min</span><b>${z != null ? r0(z) : "–"}${ct ? `<span class="small gray" style="font-weight:300">/${ct}</span>` : ""}</b></div><div class="stat"><span class="small gray">Burned</span><b>${kcal(d.out ?? null)}</b></div></div></section>`;
