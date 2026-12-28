@@ -372,7 +372,7 @@ const CLIENT_ID = "170034132802-dd09dnnpqj07uq22dst1iv8te7mhllkk.apps.googleuser
 const API = "https://health.googleapis.com/v4/users/me/dataTypes/";
 const SCOPES = ["activity_and_fitness", "nutrition", "health_metrics_and_measurements"].map(s => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`).join(" ");
 const DAYS = 28;
-const APP_VERSION = "2026-12-28.4"; // bump on every release: open apps compare it and reload
+const APP_VERSION = "2026-12-28.5"; // bump on every release: open apps compare it and reload
 
 // ===== Dates =====
 const pad = n => String(n).padStart(2, "0");
@@ -882,6 +882,7 @@ function sugCard(compact) { const sg = suggestions(compact ? 1 : 3), l = sg.left
   const head = l.p > 0 ? `${l.p} g protein left${l.cal != null ? ` · about ${Math.max(0, l.cal).toLocaleString()} cal to spare` : ""}` : "Protein goal met for today 🎉";
   return `<section class="card"><div class="row between"><h2>${compact ? "Next idea" : "Ideas for today"}</h2><span class="small gray">${dietName(sg.diet)}</span></div><p class="small gray" style="margin:4px 0 0">${head}</p>
     ${l.p > 0 || !compact ? (sg.list.map(sugRow).join("") || '<p class="small gray">Nothing in your staples fits today. Add a few more.</p>') : ""}${compact ? '<button class="btn alt wide" data-tab="plan" style="margin-top:8px">More ideas</button>' : ""}</section>`; }
+let stGroup = null; // which staples group is open on the Plan tab
 function renderPlan() {
   const t = today(), d = dietFor(t), base = S.settings.diet || "all", over = S.settings.dietDays?.[t], pers = S.settings.dietPeriods || [];
   const seg = (name, cur, opts) => `<div class="seg prog" role="group" style="grid-auto-columns:minmax(0,1fr)">${opts.map(([v, l]) => `<button class="${cur === v ? "sel" : ""}" data-${name}="${v}" aria-pressed="${cur === v}">${l}</button>`).join("")}</div>`;
@@ -895,11 +896,14 @@ function renderPlan() {
     <form id="gform2" class="row" style="margin-top:8px"><input id="gIn" placeholder="Add an item" aria-label="Grocery item"><button class="btn" type="submit">Add</button></form></section>`;
   const cart = '<svg width="18" height="18" viewBox="0 0 20 20" style="width:18px"><path d="M2 3h2.5l2 10h9l2-7H6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="16.5" r="1.3" fill="currentColor"/><circle cx="14" cy="16.5" r="1.3" fill="currentColor"/></svg>';
   const tagTxt = st => (st.tags || []).length ? st.tags.map(x => ({ dairy: "Dairy", egg: "Eggs", sea: "Seafood", meat: "Meat" }[x])).filter(Boolean).join(", ") : "Plant-based";
-  const groups = [["protein", "Proteins"], ["snack", "Snacks"], ["side", "Sides"]].map(([kd, label]) => { const xs = (S.staples || []).filter(st => st.kind === kd); if (!xs.length) return "";
-    return `<h3>${label}</h3>` + xs.map(st => `<div class="item" style="${fits(st, d) ? "" : "opacity:.5"}"><button class="what tapedit" data-stedit="${st.id}" aria-label="Edit ${esc(st.name)}"><b>${esc(st.name)}</b><span class="small gray">${esc(st.serv.label)} · ${r0(st.n.k)} cal · ${r0(st.n.p)} g protein${tagTxt(st) ? " · " + tagTxt(st) : ""}</span></button>
+  // condensed: pick one group to open; tap it again to close
+  const GR = [["protein", "Proteins"], ["snack", "Snacks"], ["side", "Sides"]], cnt = kd => (S.staples || []).filter(st => st.kind === kd).length;
+  const groups = GR.filter(([kd]) => kd === stGroup).map(([kd, label]) => { const xs = (S.staples || []).filter(st => st.kind === kd); if (!xs.length) return '<p class="small gray">None yet.</p>';
+    return xs.map(st => `<div class="item" style="${fits(st, d) ? "" : "opacity:.5"}"><button class="what tapedit" data-stedit="${st.id}" aria-label="Edit ${esc(st.name)}"><b>${esc(st.name)}</b><span class="small gray">${esc(st.serv.label)} · ${r0(st.n.k)} cal · ${r0(st.n.p)} g protein${tagTxt(st) ? " · " + tagTxt(st) : ""}</span></button>
       <button class="icon" data-stcart="${st.id}" aria-label="Add ${esc(st.name)} to grocery list">${cart}</button><button class="btn alt" data-stlogs="${st.id}">Log</button></div>`).join(""); }).join("");
-  const staples = `<section class="card"><div class="row between"><h2>My staples</h2><button class="btn alt" data-stadd="1">Add</button></div>${groups || '<p class="small gray">No staples yet.</p>'}
-    <p class="small gray" style="margin-top:8px">Faded ones don't fit today's diet. Tap a staple to edit it.</p></section>`;
+  const staples = `<section class="card"><div class="row between"><h2>My staples</h2><button class="btn alt" data-stadd="1">Add</button></div>
+    <div class="seg prog" role="group" style="margin-top:10px">${GR.map(([kd, l]) => `<button class="${stGroup === kd ? "sel" : ""}" data-stgroup="${kd}" aria-expanded="${stGroup === kd}">${l} ${cnt(kd)}</button>`).join("")}</div>
+    ${stGroup ? groups + '<p class="small gray" style="margin-top:8px">Faded ones don\'t fit today\'s diet. Tap a staple to edit it.</p>' : ""}</section>`;
   return sugCard(false) + weekCard() + groc + diet + staples;
 }
 
@@ -1357,6 +1361,7 @@ document.addEventListener("click", async e => {
   else if (d.peradd) return openSheet({ mode: "stretch", mode2: "veg" });
   else if (d.permode) { sheet.mode2 = d.permode; document.querySelectorAll("[data-permode]").forEach(x => x.classList.toggle("sel", x.dataset.permode === d.permode)); return; }
   else if (d.delper) { S.settings.dietPeriods = (S.settings.dietPeriods || []).filter((_, i) => i !== +d.delper); persist("settings"); }
+  else if (d.stgroup) { stGroup = stGroup === d.stgroup ? null : d.stgroup; }
   else if (d.stlogs) { logStaples(d.stlogs.split(",")); }
   else if (d.stcart) { const st = S.staples.find(x => x.id === d.stcart); if (st && !(S.grocery || []).some(g => g.name === st.name && !g.done)) { S.grocery = [...(S.grocery || []), { id: "g" + Date.now().toString(36), name: st.name, done: false }]; persist("grocery"); } toast("On your grocery list"); }
   else if (d.gtog) { S.grocery = S.grocery.map(g => g.id === d.gtog ? { ...g, done: !g.done } : g); persist("grocery"); }
