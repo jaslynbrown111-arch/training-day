@@ -365,7 +365,7 @@ const CLIENT_ID = "170034132802-dd09dnnpqj07uq22dst1iv8te7mhllkk.apps.googleuser
 const API = "https://health.googleapis.com/v4/users/me/dataTypes/";
 const SCOPES = ["activity_and_fitness", "nutrition", "health_metrics_and_measurements"].map(s => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`).join(" ");
 const DAYS = 28;
-const APP_VERSION = "2026-12-28.2"; // bump on every release: open apps compare it and reload
+const APP_VERSION = "2026-12-28.3"; // bump on every release: open apps compare it and reload
 
 // ===== Dates =====
 const pad = n => String(n).padStart(2, "0");
@@ -1045,7 +1045,7 @@ function renderSheet() {
   } else if (s.mode === "stretch") {
     el.innerHTML = `${top("Diet for a stretch")}<form class="card" id="perform" style="display:grid;gap:12px">
       <label class="field"><span>Starts</span><input type="date" id="pFrom" required value="${s.from || ""}"></label>
-      <label class="field"><span>Ends</span><input type="date" id="pTo" required value="${s.to || ""}"></label>
+      <label class="field"><span>Ends</span><input type="date" id="pTo" required value="${s.to || ""}" ${s.from ? `min="${s.from}"` : ""}></label>
       <div><p class="small gray" style="margin:0 0 4px">Diet</p><div class="seg prog" role="group">${DIETS_SHORT.map(([v, l]) => `<button type="button" class="${s.mode2 === v ? "sel" : ""}" data-permode="${v}">${l}</button>`).join("")}</div></div>
       <button class="btn wide" type="submit">Save</button></form>`;
   } else if (s.mode === "staple") {
@@ -1136,7 +1136,7 @@ document.addEventListener("click", async e => {
   else if (d.diet) { S.settings.diet = d.diet; persist("settings"); }
   else if (d.dietday) { const dd = { ...(S.settings.dietDays || {}) }, t = today(); if (d.dietday === plannedDiet(t)) delete dd[t]; else dd[t] = d.dietday; S.settings.dietDays = dd; persist("settings"); }
   else if (d.peradd) return openSheet({ mode: "stretch", mode2: "veg" });
-  else if (d.permode) { sheet.mode2 = d.permode; sheet.from = $("#pFrom").value; sheet.to = $("#pTo").value; renderSheet(); return; }
+  else if (d.permode) { sheet.mode2 = d.permode; document.querySelectorAll("[data-permode]").forEach(x => x.classList.toggle("sel", x.dataset.permode === d.permode)); return; }
   else if (d.delper) { S.settings.dietPeriods = (S.settings.dietPeriods || []).filter((_, i) => i !== +d.delper); persist("settings"); }
   else if (d.stlogs) { logStaples(d.stlogs.split(",")); }
   else if (d.stcart) { const st = S.staples.find(x => x.id === d.stcart); if (st && !(S.grocery || []).some(g => g.name === st.name && !g.done)) { S.grocery = [...(S.grocery || []), { id: "g" + Date.now().toString(36), name: st.name, done: false }]; persist("grocery"); } toast("On your grocery list"); }
@@ -1189,6 +1189,10 @@ function syncRecipeFields() { const rc = sheet?.rc; if (!rc) return; rc.name = $
 document.addEventListener("input", e => {
   if (!sheet) return; const id = e.target.id;
   if (id === "qty") { sheet.qty = e.target.value; updatePreview(); }
+  // stretch dates: the end date follows the start (to the end of that month) until you pick an end yourself
+  if (id === "pFrom" && sheet?.mode === "stretch") { const a = e.target.value, to = $("#pTo"); sheet.from = a; if (!a) return; to.min = a;
+    if (!to.value || sheet.toAuto || to.value < a) { const dt = dateOf(a), end = keyOf(new Date(dt.getFullYear(), dt.getMonth() + 1, 0)); to.value = end; sheet.to = end; sheet.toAuto = true; } }
+  if (id === "pTo" && sheet?.mode === "stretch") { sheet.to = e.target.value; sheet.toAuto = false; }
   if (id === "eQty" && sheet?.e?.src) { const n = scaleN(sheet.e.src.n, factorOf(sheet.e.src, parseFloat(e.target.value) || 0, $("#eUnit").value)); for (const [k] of NFIELDS) { const el = $("#en_" + k); if (el) el.value = n[k] == null ? "" : k === "k" ? r0(n[k]) : r1(n[k]); } }
   if (id === "sq") sheet.q = e.target.value;
   if (id === "sq" && sheet.src === "mine") { const pos = e.target.selectionStart; renderSheet(); const i = $("#sq"); i.focus(); i.setSelectionRange(pos, pos); }
