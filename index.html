@@ -328,7 +328,7 @@
   .camera { position: relative; border-radius: var(--radius); overflow: hidden; background: #1A1710; aspect-ratio: 3 / 4; max-height: 56vh; width: 100%; } .camera video { width: 100%; height: 100%; object-fit: cover; display: block; }
   .camera::after { content: ""; position: absolute; inset: 34% 9%; border: 2px solid var(--lime); border-radius: 18px; pointer-events: none; }
   .camera .btn { position: absolute; right: 12px; bottom: 12px; z-index: 1; }
-  .mealday { display: grid; grid-template-columns: 48px minmax(0, 1fr) 44px; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--faint); } .mealday .item { padding: 6px 0; border: 0; }
+  textarea { font: inherit; font-size: 16px; color: inherit; background: #FFFFFF1F; border: 1px solid var(--edge); border-radius: 18px; padding: 12px 14px; width: 100%; resize: vertical; }
   .prow .seg button { height: 34px; font-size: 14px; } .prow > b { align-self: start; padding-top: 7px; }
 </style>
 </head>
@@ -372,7 +372,7 @@ const CLIENT_ID = "170034132802-dd09dnnpqj07uq22dst1iv8te7mhllkk.apps.googleuser
 const API = "https://health.googleapis.com/v4/users/me/dataTypes/";
 const SCOPES = ["activity_and_fitness", "nutrition", "health_metrics_and_measurements"].map(s => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`).join(" ");
 const DAYS = 28;
-const APP_VERSION = "2026-12-28.5"; // bump on every release: open apps compare it and reload
+const APP_VERSION = "2026-12-29.1"; // bump on every release: open apps compare it and reload
 
 // ===== Dates =====
 const pad = n => String(n).padStart(2, "0");
@@ -385,7 +385,7 @@ const fmt = (k, o) => dateOf(k).toLocaleDateString(undefined, o);
 
 // ===== Storage =====
 const load = (k, f) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? f; } catch { return f; } };
-const KEYS = ["days", "food", "recents", "recipes", "weights", "manual", "settings", "staples", "grocery", "lifts", "exercises", "meals", "barcodes"];
+const KEYS = ["days", "food", "recents", "recipes", "weights", "manual", "settings", "staples", "grocery", "lifts", "exercises", "meals", "barcodes", "make"];
 // Starter staples, one serving each (approximate USDA values). Tags say what animal foods it contains (none = plant-based): dairy, egg, sea, meat. Kind: snack (fine alone), protein (main), side.
 const ST = (id, name, label, k, p, fi, su, c, fa, tags, kind) => ({ id: "st:" + id, name, brand: "", n: { k, p, fi, su, c, fa, as: 0 }, serv: { g: 100, label }, unitOnly: true, tags, kind });
 const STARTER = () => [
@@ -423,7 +423,7 @@ const EX_STARTER = () => [
   EX("lcu", "Leg curl", "Lower"), EX("lex", "Leg extension", "Lower"), EX("clf", "Calf raise", "Lower"), EX("glb", "Glute bridge", "Lower", "bw"),
   EX("plk", "Plank", "Core", "sec"), EX("spl", "Side plank", "Core", "sec"), EX("dbg", "Dead bug", "Core", "bw"), EX("bic", "Bicycle crunch", "Core", "bw"), EX("lgr", "Leg raise", "Core", "bw"), EX("rtw", "Russian twist", "Core", "bw"),
   EX("kbs", "Kettlebell swing", "Full body"), EX("dlf", "Deadlift", "Full body"), EX("bsq", "Bodyweight squat", "Full body", "bw"), EX("stp", "Step-up", "Full body", "bw"), EX("mtc", "Mountain climbers", "Full body", "sec") ];
-const defOf = k => k === "recents" || k === "recipes" || k === "grocery" ? [] : k === "staples" ? STARTER() : k === "exercises" ? EX_STARTER() : {};
+const defOf = k => k === "recents" || k === "recipes" || k === "grocery" || k === "make" ? [] : k === "staples" ? STARTER() : k === "exercises" ? EX_STARTER() : {};
 let S = Object.fromEntries(KEYS.map(k => [k, load("td." + k, defOf(k))]));
 { const starter = STARTER(), guess = st => /yog|chees|milk|whey|shake|cream|kefir|butter/i.test(st.name) ? ["dairy"] : /egg/i.test(st.name) ? ["egg"] : [];
   if ((S.staples || []).some(st => (st.tags || []).includes("veg"))) { S.staples = S.staples.map(st => { const def = starter.find(x => x.id === st.id); return (st.tags || []).includes("veg") ? { ...st, tags: def ? def.tags : [...guess(st), ...st.tags.filter(t => t !== "veg")] } : st; });
@@ -875,9 +875,7 @@ function logStaples(ids) { const k = today(); for (const id of ids) { const st =
   persist("food"); toast("Logged " + ids.map(id => S.staples.find(x => x.id === id)?.name).filter(Boolean).join(" + ")); }
 const sugRow = c => `<div class="item"><div class="what"><b>${c.items.map(i => esc(i.name)).join(" + ")}</b><span class="small gray">${r0(c.t.k)} cal · ${r0(c.t.p)} g protein · ${r0(c.t.fi)} g fiber</span></div><button class="btn alt" data-stlogs="${c.items.map(i => i.id).join(",")}">Log</button></div>`;
 function sugCard(compact) { const sg = suggestions(compact ? 1 : 3), l = sg.left;
-  if (!(S.staples || []).length && !(compact && (S.meals[today()] || []).length)) return compact ? "" : '<section class="card"><h2>Ideas for today</h2><p class="small gray">Add a few staples below to get ideas.</p></section>';
-  if (compact) { const pl = (S.meals[today()] || []).filter(m => !m.logged); // planned meals come before ideas
-    if (pl.length) return `<section class="card"><div class="row between"><h2>Planned for today</h2></div>${pl.map(m => mealRow(today(), m)).join("")}</section>`; }
+  if (!(S.staples || []).length) return compact ? "" : '<section class="card"><h2>Ideas for today</h2><p class="small gray">Add a few staples below to get ideas.</p></section>';
   if (compact && (l.p < 8 || !sg.list.length)) return "";
   const head = l.p > 0 ? `${l.p} g protein left${l.cal != null ? ` · about ${Math.max(0, l.cal).toLocaleString()} cal to spare` : ""}` : "Protein goal met for today 🎉";
   return `<section class="card"><div class="row between"><h2>${compact ? "Next idea" : "Ideas for today"}</h2><span class="small gray">${dietName(sg.diet)}</span></div><p class="small gray" style="margin:4px 0 0">${head}</p>
@@ -892,7 +890,7 @@ function renderPlan() {
     <div class="row between" style="margin:14px 0 2px"><span class="small gray">Stretches of days</span><button class="btn alt" data-peradd="1">Add</button></div>
     ${pers.map((x, i) => `<div class="item"><div class="what"><b>${dietName(x.mode)}</b><span class="small gray">${fmt(x.from, { month: "short", day: "numeric" })} – ${fmt(x.to, { month: "short", day: "numeric", year: "numeric" })}</span></div><button class="icon" data-delper="${i}" aria-label="Remove">${xIcon}</button></div>`).join("") || '<p class="small gray" style="margin:4px 0 0">For example, vegetarian for all of February.</p>'}</section>`;
   const gl = S.grocery || [], groc = `<section class="card"><div class="row between"><h2>Grocery list</h2>${gl.some(x => x.done) ? '<button class="btn alt" data-gclear="1">Clear checked</button>' : ""}</div>
-    ${gl.map(g => `<button class="check${g.done ? " on" : ""}" data-gtog="${g.id}" aria-pressed="${g.done}"><span class="box">${g.done ? tick : ""}</span><span>${esc(g.name)}${g.for ? `<span class="small gray" style="display:block">${esc(groFor(g))}</span>` : ""}</span></button>`).join("") || '<p class="small gray">Plan a meal above, tap the cart on a staple, or type an item below.</p>'}
+    ${gl.map(g => `<button class="check${g.done ? " on" : ""}" data-gtog="${g.id}" aria-pressed="${g.done}"><span class="box">${g.done ? tick : ""}</span><span>${esc(g.name)}${g.for ? `<span class="small gray" style="display:block">${esc(groFor(g))}</span>` : ""}</span></button>`).join("") || '<p class="small gray">Add a recipe&#39;s ingredients, tap the cart on a staple, or type an item below.</p>'}
     <form id="gform2" class="row" style="margin-top:8px"><input id="gIn" placeholder="Add an item" aria-label="Grocery item"><button class="btn" type="submit">Add</button></form></section>`;
   const cart = '<svg width="18" height="18" viewBox="0 0 20 20" style="width:18px"><path d="M2 3h2.5l2 10h9l2-7H6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="16.5" r="1.3" fill="currentColor"/><circle cx="14" cy="16.5" r="1.3" fill="currentColor"/></svg>';
   const tagTxt = st => (st.tags || []).length ? st.tags.map(x => ({ dairy: "Dairy", egg: "Eggs", sea: "Seafood", meat: "Meat" }[x])).filter(Boolean).join(", ") : "Plant-based";
@@ -904,65 +902,93 @@ function renderPlan() {
   const staples = `<section class="card"><div class="row between"><h2>My staples</h2><button class="btn alt" data-stadd="1">Add</button></div>
     <div class="seg prog" role="group" style="margin-top:10px">${GR.map(([kd, l]) => `<button class="${stGroup === kd ? "sel" : ""}" data-stgroup="${kd}" aria-expanded="${stGroup === kd}">${l} ${cnt(kd)}</button>`).join("")}</div>
     ${stGroup ? groups + '<p class="small gray" style="margin-top:8px">Faded ones don\'t fit today\'s diet. Tap a staple to edit it.</p>' : ""}</section>`;
-  return sugCard(false) + weekCard() + groc + diet + staples;
+  return sugCard(false) + makeCard() + groc + diet + staples;
 }
 
-// ----- Week meal plan: S.meals[day] = [{ id, kind: recipe|staple|text, ref, name, meal, logged }] -----
-let weekOff = 0;
+// ===== Recipes to make: S.make = [{ id, idea, ref }]; ref is a recipe id once the idea has a recipe =====
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const mealFood = m => { if (m.kind === "recipe") { const rc = S.recipes.find(r => r.id === m.ref); if (!rc) return null; const f = recipeFood(rc); return { f, n: f.unitOnly ? f.n : scaleN(f.n, f.serv.g / 100) }; }
-  if (m.kind === "staple") { const st = (S.staples || []).find(x => x.id === m.ref); return st ? { f: st, n: st.n } : null; } return null; };
-// what a recipe contains, guessed from its ingredient names, so a vegetarian day can flag it
-const PLANTY = /plant.based|vegan|vegetarian|veggie|meatless|meat.free|impossible|beyond/i;
-function recipeTags(rc) { const t = new Set(); for (const it of [{ name: rc.name }, ...rc.items]) { const n = it.name; if (PLANTY.test(n)) continue;
-  if (/chicken|turkey|\bbeef|pork|bacon|\bham\b|sausage|\blamb|steak|prosciutto|salami|pepperoni|chorizo|\bveal|\bduck|meatball/i.test(n)) t.add("meat");
-  if (/salmon|shrimp|tuna|\bcod\b|\bfish|crab|scallop|tilapia|halibut|anchov|sardine|\bclams?\b|mussel|lobster|trout|seafood/i.test(n)) t.add("sea");
-  if (/\beggs?\b/i.test(n)) t.add("egg");
-  if (/yogurt|cheese|whey|\bghee|parmesan|mozzarella|cheddar|\bfeta|ricotta/i.test(n) || (/\b(milk|cream|butter)\b/i.test(n) && !/(peanut|almond|cashew|nut|soy|oat|coconut|sunflower|seed|rice|cocoa) (milk|cream|butter)|cream of tartar/i.test(n))) t.add("dairy"); }
-  return [...t]; }
-const TAGWORD = { dairy: "dairy", egg: "eggs", sea: "seafood", meat: "meat" };
-const misfit = (tags, diet) => ALLOW[diet] ? tags.filter(t => !ALLOW[diet].includes(t)) : [];
-// One batch of a recipe covers later days (up to 4 days on) until its servings run out; those days are leftovers and need no shopping.
-function mealBatches() { const open = {}, left = new Set();
-  for (const k of Object.keys(S.meals).sort()) for (const m of S.meals[k]) { if (m.kind !== "recipe") continue; const b = open[m.ref];
-    if (b && b.left > 0 && diff(k, b.k) <= 4) { b.left--; left.add(m.id); continue; }
-    open[m.ref] = { k, left: Math.max(1, S.recipes.find(r => r.id === m.ref)?.servings || 1) - 1 }; }
-  return left; }
-// Keep the grocery list in step with the plan. Each planned meal adds its items once (m.listed), so clearing bought items doesn't bring them back.
-function syncGrocery() {
-  const left = mealBatches(), t = today(), live = new Set(); let g = (S.grocery || []).map(x => ({ ...x, for: x.for && { ...x.for } }));
-  const drop = id => { g = g.filter(x => { if (!x.for?.[id]) return true; delete x.for[id]; if (Object.keys(x.for).length) return true; delete x.for; return x.done || x.own; }); };
-  for (const k of Object.keys(S.meals)) for (const m of S.meals[k]) { live.add(m.id); if (k < t || m.kind === "text") continue;
-    if (left.has(m.id)) { if (m.listed) { drop(m.id); delete m.listed; } continue; }
-    if (m.listed) continue; m.listed = true;
-    const rc = m.kind === "recipe" && S.recipes.find(r => r.id === m.ref), st = m.kind === "staple" && S.staples.find(x => x.id === m.ref);
-    for (const it of rc ? rc.items : st ? [{ name: st.name, amount: st.serv.label }] : []) { const same = x => x.name.toLowerCase() === it.name.toLowerCase();
-      let x = g.find(x => same(x) && !x.done) || g.find(x => same(x) && x.done && x.plan && !x.for); // already bought for a meal you moved
-      if (!x) g.push(x = { id: "g" + uid(), name: it.name, done: false, plan: true }); else if (!x.plan && !x.for) x.own = true;
-      const was = x.for?.[m.id]; x.for = { ...x.for, [m.id]: { a: was ? was.a + " + " + (it.amount || "") : it.amount || "", m: m.name, k } }; } }
-  for (const id of new Set(g.flatMap(x => Object.keys(x.for || {})))) if (!live.has(id)) drop(id);
-  S.grocery = g; }
-const groFor = g => { const xs = Object.values(g.for); return [xs.map(x => x.a).filter(Boolean).join(" + "), xs.map(x => (x.m === g.name ? "" : x.m + " ") + (x.k === today() ? "today" : fmt(x.k, { weekday: "short" }))).join(", ")].filter(Boolean).join(" · "); };
-const saveMeals = () => { syncGrocery(); persist("meals", "grocery"); };
-function mealRow(k, m, left) { const f = mealFood(m), t = today();
-  return `<div class="item"><div class="what"><b>${esc(m.name)}</b><span class="small gray">${[m.meal === "Dinner" ? "" : m.meal, left?.has(m.id) ? "leftovers" : "", f ? `${r0(f.n.k)} cal · ${r0(f.n.p)} g protein` : ""].filter(Boolean).join(" · ")}</span></div>${m.logged ? `<span class="small accent">Logged</span>` : f && k === t ? `<button class="btn alt" data-mllog="${m.id}">Log</button>` : ""}</div>`; }
-function weekCard() { const t = today(), left = mealBatches(), days = Array.from({ length: 7 }, (_, i) => addDays(t, i + weekOff * 7)), plus = '<svg viewBox="0 0 18 18" style="width:18px"><path d="M9 3v12M3 9h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-  return `<section class="card"><h2>Meals</h2><div class="seg prog" role="group" aria-label="Which week" style="margin:10px 0 4px">${["Next 7 days", "The week after"].map((l, i) => `<button class="${weekOff === i ? "sel" : ""}" data-mlweek="${i}" aria-pressed="${weekOff === i}">${l}</button>`).join("")}</div>
-    ${days.map(k => { const ms = S.meals[k] || [], d = dietFor(k); return `<div class="mealday"><span><span style="display:block">${k === t ? "Today" : fmt(k, { weekday: "short" })}</span><span class="small gray">${fmt(k, { month: "numeric", day: "numeric" })}</span></span><div>${ms.map(m => mealRow(k, m, left)).join("") || '<span class="small gray">Nothing planned</span>'}${d !== "all" ? `<span class="small gray" style="display:block">${dietName(d)}</span>` : ""}</div><button class="icon" data-mlday="${k}" aria-label="Plan meals for ${fmt(k, { weekday: "long", month: "long", day: "numeric" })}">${ms.length ? pencil : plus}</button></div>`; }).join("")}
-    <p class="small gray">Ingredients go on your grocery list as you plan. A recipe with servings left counts as leftovers for the next few days.</p></section>`; }
-function mealSheet(s, el) { const k = s.k, d = dietFor(k), ms = S.meals[k] || [], left = mealBatches(), has = (kind, ref) => ms.some(m => m.kind === kind && m.ref === ref && m.meal === s.meal);
-  const tot = ms.reduce((a, m) => addN(a, mealFood(m)?.n), zero());
-  const row = (kind, ref, name, sub, dim) => `<button class="check${has(kind, ref) ? " on" : ""}" style="${dim ? "opacity:.55" : ""}" data-mlpick="${kind}|${esc(ref)}" aria-pressed="${has(kind, ref)}"><span class="box">${has(kind, ref) ? tick : ""}</span><span style="flex:1"><b>${esc(name)}</b><span class="small gray" style="display:block">${esc(sub)}</span></span></button>`;
-  const rcs = S.recipes.map(rc => { const n = mealFood({ kind: "recipe", ref: rc.id }).n, bad = misfit(recipeTags(rc), d); return { bad, h: row("recipe", rc.id, rc.name, `${r0(n.k)} cal · ${r0(n.p)} g protein · makes ${rc.servings || 1}${bad.length ? " · has " + bad.map(x => TAGWORD[x]).join(", ") : ""}`, bad.length) }; }).sort((a, b) => !!a.bad.length - !!b.bad.length);
-  const grp = [["protein", "Proteins"], ["side", "Sides"], ["snack", "Snacks"]].map(([kd, l]) => { const xs = (S.staples || []).filter(st => st.kind === kd && (fits(st, d) || has("staple", st.id))); return xs.length ? `<h3>${l}</h3>` + xs.map(st => row("staple", st.id, st.name, `${st.serv.label} · ${r0(st.n.k)} cal · ${r0(st.n.p)} g protein`, !fits(st, d))).join("") : ""; }).join("");
-  el.innerHTML = `${top(k === today() ? "Today" : fmt(k, { weekday: "long", month: "short", day: "numeric" }))}
-    <div class="seg prog" role="group" aria-label="Meal">${MEALS.map(m => `<button class="${s.meal === m ? "sel" : ""}" data-mlmeal="${m}" aria-pressed="${s.meal === m}">${m}</button>`).join("")}</div>
-    ${ms.length ? `<section class="card"><div class="row between"><h2>Planned</h2><span class="small gray">${r0(tot.k)} cal · ${r0(tot.p)} g protein</span></div>${ms.map(m => `<div class="item"><div class="what"><b>${esc(m.name)}</b><span class="small gray">${m.meal}${left.has(m.id) ? " · leftovers" : ""}</span></div><button class="icon" data-mldel="${m.id}" aria-label="Remove ${esc(m.name)}">${xIcon}</button></div>`).join("")}</section>` : ""}
-    <section class="card"><h2>Recipes</h2>${rcs.map(x => x.h).join("") || '<p class="small gray">Recipes you save on the Food page show up here.</p>'}</section>
-    <section class="card"><h2>From your staples</h2>${grp || '<p class="small gray">No staples fit this day\'s diet.</p>'}</section>
-    <section class="card"><h2>Something else</h2><form id="mlform" class="row" style="margin-top:8px"><input id="mlText" placeholder="e.g. Eating out" aria-label="Another meal"><button class="btn" type="submit">Add</button></form></section>
-    <section class="card"><h2>Diet this day</h2><div class="seg prog" role="group" style="margin-top:10px">${DIETS_SHORT.map(([v, l]) => `<button class="${d === v ? "sel" : ""}" data-mldiet="${v}" aria-pressed="${d === v}">${l}</button>`).join("")}</div></section>
-    <button class="btn wide" data-close="1">Done</button>`; }
+const perServing = rc => { const f = recipeFood(rc); return f.unitOnly ? f.n : scaleN(f.n, f.serv.g / 100); };
+const itemN = (k, p, fi, su, c, fa, as = 0) => ({ k, p, fi, su, c, fa, as });
+// an ingredient: nutrition is for the whole amount; with a weight, changing the amount later rescales it
+function mkItem(name, amount, g, n, pantry) { return { name, brand: "", amount, n, ...(g > 0 ? { src: { id: "ai:" + name, name, brand: "", n: scaleN(n, 100 / g), serv: { g, label: amount } }, qty: 1, unit: "serv" } : {}), ...(pantry ? { pantry: true } : {}) }; }
+const TACOS = () => ({ id: "walnut-tacos", name: "Walnut meat taco lettuce wraps", servings: 4, totalG: null, ai: true, items: [
+  mkItem("Walnuts", "1 cup (100 g)", 100, itemN(654, 15.2, 6.7, 2.6, 13.7, 65.2)), mkItem("Black beans, canned", "1 can, drained (240 g)", 240, itemN(218, 14.4, 16.6, 0.7, 39.8, 0.7)),
+  mkItem("Mushrooms", "8 oz (227 g)", 227, itemN(50, 7, 2.3, 4.5, 7.4, 0.8)), mkItem("Butter lettuce", "1 head", 163, itemN(21, 2.2, 1.8, 1.5, 3.6, 0.4)),
+  mkItem("Avocado", "1 medium (150 g)", 150, itemN(240, 3, 10, 1, 12.8, 22)), mkItem("Tomato", "1 medium", 123, itemN(22, 1.1, 1.5, 3.2, 4.8, 0.2)), mkItem("Red onion", "1/4 cup, diced (40 g)", 40, itemN(16, 0.4, 0.7, 1.7, 3.7, 0)),
+  mkItem("Limes", "2, for 2 tbsp juice", 30, itemN(8, 0.1, 0.1, 0.5, 2.5, 0)), mkItem("Cilantro", "small handful", 0, itemN(1, 0, 0.1, 0, 0.1, 0)),
+  mkItem("Tomato paste", "1 tbsp", 16, itemN(13, 0.7, 0.7, 2, 3, 0.1), true), mkItem("Tamari or soy sauce", "1 tbsp", 18, itemN(11, 1.9, 0.1, 0.3, 1, 0), true), mkItem("Olive oil", "1 tbsp", 13.5, itemN(119, 0, 0, 0, 0, 13.5), true),
+  mkItem("Chili powder", "1 tbsp", 8, itemN(23, 1.1, 2.8, 0.6, 4, 1.1), true), mkItem("Cumin", "1 tsp", 2, itemN(8, 0.4, 0.2, 0, 0.9, 0.4), true) ],
+  steps: ["Pulse the walnuts and mushrooms in a food processor until they look like coarse crumbs.", "Heat the oil over medium-high. Cook the crumbs 6 to 8 minutes, stirring, until the mushroom water cooks off and they brown.",
+    "Stir in the tomato paste, tamari, chili powder and cumin for 1 minute.", "Add the black beans, mash about half of them, and cook until hot. Stir in half the lime juice and taste for salt.",
+    "Spoon into lettuce leaves. Top with avocado, tomato, onion, cilantro and the rest of the lime."] });
+// Runs on load and after a restore: moves anything still planned in the old week planner onto the list, and adds the taco recipe once.
+function moveToMake() { if (demo) return; const st = S.settings, t = today();
+  if (!st.mealsMoved) { for (const k of Object.keys(S.meals || {}).sort()) for (const m of S.meals[k]) {
+      const key = m.kind === "recipe" ? "rc:" + m.ref : null; if (key) for (const g of S.grocery || []) if (g.for?.[m.id]) { g.for[key] = g.for[m.id]; delete g.for[m.id]; }
+      if (k >= t && !m.logged && key && S.recipes.some(r => r.id === m.ref) && !S.make.some(x => x.ref === m.ref)) S.make.push({ id: uid(), idea: m.name, ref: m.ref }); }
+    st.mealsMoved = true; persist("settings", "make", "grocery"); }
+  if (!st.tacos) { if (!S.recipes.some(r => r.id === "walnut-tacos")) { const rc = TACOS(); S.recipes = [rc, ...S.recipes]; S.make.unshift({ id: uid(), idea: rc.name, ref: rc.id }); }
+    st.tacos = true; persist("settings", "make", "recipes"); } }
+
+// Grocery items remember which recipe wants them, so taking a recipe off the list takes its unbought items off too.
+const groFor = g => { const xs = Object.values(g.for); return [xs.map(x => x.a).filter(Boolean).join(" + "), xs.map(x => x.m).filter(m => m !== g.name).join(", ")].filter(Boolean).join(" · "); };
+const sameItem = (a, b) => a.toLowerCase() === b.toLowerCase(), rcKey = rc => "rc:" + rc.id;
+const onList = (rc, it) => (S.grocery || []).some(g => sameItem(g.name, it.name) && g.for?.[rcKey(rc)]);
+function groAdd(rc, it) { if (onList(rc, it)) return; const list = S.grocery ??= []; let g = list.find(x => !x.done && sameItem(x.name, it.name));
+  if (!g) list.push(g = { id: "g" + uid(), name: it.name, done: false }); else if (!g.for) g.own = true; g.for = { ...g.for, [rcKey(rc)]: { a: it.amount || "", m: rc.name } }; }
+function groDrop(rc, name) { const key = rcKey(rc); S.grocery = (S.grocery || []).filter(g => { if (!g.for?.[key] || (name && !sameItem(g.name, name))) return true; if (g.done && !name) return true;
+  delete g.for[key]; if (Object.keys(g.for).length) return true; delete g.for; return g.own; }); }
+function unMake(x) { const rc = S.recipes.find(r => r.id === x.ref); if (rc) groDrop(rc); S.make = S.make.filter(y => y.id !== x.id); persist("make", "grocery"); }
+
+function makeCard() { const rows = S.make.map(x => { const rc = x.ref && S.recipes.find(r => r.id === x.ref), n = rc && perServing(rc);
+    return `<div class="item"><button class="what tapedit" data-mkopen="${x.id}"><b>${esc(rc ? rc.name : x.idea)}</b><span class="small gray">${rc ? `${r0(n.k)} cal · ${r0(n.p)} g protein · ${r0(n.fi)} g fiber per serving` : "No recipe yet"}</span></button>
+      ${rc ? "" : `<button class="btn alt" data-mkopen="${x.id}">Get recipe</button>`}<button class="icon" data-mkdel="${x.id}" aria-label="Remove ${esc(rc ? rc.name : x.idea)}">${xIcon}</button></div>`; }).join("");
+  return `<section class="card"><div class="row between"><h2>Recipes to make</h2>${S.recipes.length ? '<button class="btn alt" data-mkpick="1">My recipes</button>' : ""}</div>${rows}
+    <form id="mkform" class="row" style="margin-top:8px"><input id="mkIn" placeholder="An idea, e.g. miso salmon bowl" aria-label="Recipe idea"><button class="btn" type="submit">Add</button></form></section>`; }
+
+const mkPrompt = s => { const d = dietFor(today()); return `Find or put together a recipe for: ${s.x.idea}
+Makes ${Math.max(1, Math.round(+s.serv) || 2)} servings.${s.note?.trim() ? " " + s.note.trim() + "." : ""}${d !== "all" ? ` I'm eating ${dietName(d).toLowerCase()}, unless the idea says otherwise.` : ""}
+Work out the nutrition of each ingredient from standard (USDA-style) values for the full amount used, not per serving.
+Reply with only one code block of JSON in exactly this shape, so I can paste it into my food app:
+{"name":"","servings":2,"source":"link to the recipe you based it on, or empty","ingredients":[{"name":"Black beans, canned","amount":"1 can, drained (240 g)","grams":240,"kcal":218,"protein":14.4,"fiber":16.6,"sugar":0.7,"addedSugar":0,"carbs":39.8,"fat":0.7,"pantry":false}],"steps":["",""]}
+Set pantry to true for things most kitchens have, like oil, salt and spices.`; };
+const askURL = s => "https://claude.ai/new?q=" + encodeURIComponent(mkPrompt(s));
+function ideaSheet(s, el) {
+  el.innerHTML = `${top("Get a recipe")}<section class="card" style="display:grid;gap:10px"><h2>${esc(s.x.idea)}</h2>
+      <div class="two" style="grid-template-columns:90px minmax(0,1fr)"><label class="field"><span>Servings</span><input id="mkServ" inputmode="numeric" value="${esc(s.serv)}"></label><label class="field"><span>Anything else? (optional)</span><input id="mkNote" value="${esc(s.note || "")}" placeholder="e.g. high protein, 30 min"></label></div></section>
+    <section class="card" style="display:grid;gap:10px"><p style="margin:0"><b style="font-weight:500">1. Ask Claude</b><br><span class="small gray">Opens Claude with your request. If the message box is empty, paste, because the request is copied too. When it answers, copy the code block.</span></p>
+      <a class="btn alt" id="mkAsk" data-mkask="1" href="${esc(askURL(s))}" target="_blank" rel="noopener" style="display:grid;place-items:center;text-decoration:none">Ask Claude</a></section>
+    <section class="card" style="display:grid;gap:10px"><p style="margin:0"><b style="font-weight:500">2. Bring it back</b><br><span class="small gray">Come back here and paste. The app fills in the ingredients and macros.</span></p>
+      ${s.err ? `<p class="small warn" role="alert" style="margin:0">${esc(s.err)}</p>` : ""}
+      ${s.box ? `<textarea id="mkText" rows="5" placeholder="Paste Claude's answer here" aria-label="Claude's answer">${esc(s.text || "")}</textarea><button class="btn" data-mkuse="1">Use this recipe</button>` : '<button class="btn" data-mkpaste="1">Paste recipe</button>'}</section>
+    <button class="btn alt wide" data-mkown="1">Enter it myself</button>`; }
+// reads the JSON recipe out of whatever was copied, with or without text around it
+function parseRecipe(text) { let j = null; const t = String(text).replace(/[\u201c\u201d]/g, '"'), end = t.lastIndexOf("}");
+  for (let i = t.indexOf("{"); i >= 0 && i < end && !j; i = t.indexOf("{", i + 1)) try { const x = JSON.parse(t.slice(i, end + 1)); if (Array.isArray(x.ingredients)) j = x; } catch {}
+  if (!j) return null; const num0 = v => { const x = parseFloat(v); return isFinite(x) && x >= 0 ? x : 0; };
+  const items = j.ingredients.filter(x => x && x.name).map(x => mkItem(String(x.name).trim(), String(x.amount || "").trim() || (num0(x.grams) ? r0(x.grams) + " g" : ""), num0(x.grams), itemN(num0(x.kcal), num0(x.protein), num0(x.fiber), num0(x.sugar), num0(x.carbs), num0(x.fat), num0(x.addedSugar)), x.pantry === true));
+  if (!String(j.name || "").trim() || !items.some(x => x.n.k)) return null; // no name: that is our own request pasted back, not an answer
+  return { id: uid(), name: String(j.name || "").trim(), servings: Math.max(1, Math.round(num0(j.servings)) || 1), totalG: null, ai: true, items, steps: (Array.isArray(j.steps) ? j.steps : []).map(x => String(x).trim()).filter(Boolean), source: /^https:\/\//.test(j.source || "") ? j.source : "" }; }
+function useRecipe(text) { const s = sheet, rc = parseRecipe(text);
+  if (!rc) { s.err = "That doesn't look like the recipe. Copy the whole code block from Claude's answer, then paste it here."; s.box = true; s.text = ""; return renderSheet(); }
+  S.recipes = [rc, ...S.recipes]; const x = S.make.find(y => y.id === s.x.id); if (x) x.ref = rc.id; persist("recipes", "make"); sheet = { mode: "cook", id: rc.id }; renderSheet(); toast("Recipe saved"); }
+
+function cookSheet(s, el) { const rc = S.recipes.find(r => r.id === s.id); if (!rc) return closeSheet(); const n = perServing(rc), t = rc.items.reduce((a, it) => addN(a, it.n), zero()), x = S.make.find(y => y.ref === rc.id);
+  const calc = 4 * t.p + 4 * t.c + 9 * t.fa, odd = rc.ai && t.k > 0 && Math.abs(calc - t.k) / t.k > 0.3; // macros and calories should roughly agree
+  const row = (it, i) => { const on = onList(rc, it); return `<button class="check${on ? " on" : ""}" data-ckitem="${i}" aria-pressed="${on}"><span class="box">${on ? tick : ""}</span><span><b>${esc(it.name)}</b><span class="small gray" style="display:block">${esc(it.amount)}</span></span></button>`; };
+  const list = rc.items.map((it, i) => ({ it, i })), buy = list.filter(y => !y.it.pantry), have = list.filter(y => y.it.pantry), left = buy.filter(y => !onList(rc, y.it)).length;
+  el.innerHTML = `${top("Recipe")}<section class="card"><h2>${esc(rc.name)}</h2><p class="small gray">Makes ${rc.servings || 1}. Per serving:</p>
+      <div class="stats"><div class="stat"><span class="small gray">Calories</span><b>${r0(n.k)}</b></div><div class="stat"><span class="small gray">Protein</span><b>${r0(n.p)} g</b></div><div class="stat"><span class="small gray">Fiber</span><b>${r0(n.fi)} g</b></div></div>
+      <p class="small gray">${r0(n.c)} g carbs · ${r0(n.fa)} g fat · ${r0(n.su)} g sugar</p>
+      ${odd ? '<p class="small warn">The calories and macros here don\'t add up. Check the ingredients before you log it.</p>' : rc.ai ? '<p class="small gray">Estimated from typical ingredient values. Tap Edit to match your brands.</p>' : ""}
+      ${rc.source ? `<p class="small"><a href="${esc(rc.source)}" target="_blank" rel="noopener" style="color:inherit">Original recipe</a></p>` : ""}</section>
+    <section class="card"><h2>Ingredients</h2><p class="small gray" style="margin:4px 0 0">Ticked ones are on your grocery list.</p>${buy.map(y => row(y.it, y.i)).join("")}
+      ${have.length ? `<h3>You may already have</h3>${have.map(y => row(y.it, y.i)).join("")}` : ""}${left ? `<button class="btn" style="width:100%;margin-top:12px" data-ckall="1">Add ${left === buy.length ? "ingredients" : "the rest"} to grocery list</button>` : ""}</section>
+    ${rc.steps?.length ? `<section class="card"><h2>Steps</h2><ol style="margin:8px 0 0;padding-left:20px;display:grid;gap:8px">${rc.steps.map(y => `<li>${esc(y)}</li>`).join("")}</ol></section>` : ""}
+    <button class="btn wide" data-logrc="${esc(rc.id)}">Log a serving</button>
+    <div class="two"><button class="btn alt" data-editrc="${esc(rc.id)}">Edit</button>${x ? `<button class="btn alt" data-mkdone="${x.id}">Made it</button>` : '<button class="btn alt" data-ckmake="1">Plan to make it</button>'}</div>`; }
+function pickSheet(s, el) { el.innerHTML = `${top("My recipes")}<section class="card" style="padding-top:6px;padding-bottom:6px">${S.recipes.map(rc => { const n = perServing(rc), on = S.make.some(x => x.ref === rc.id);
+    return `<button class="check${on ? " on" : ""}" data-mktog="${esc(rc.id)}" aria-pressed="${on}"><span class="box">${on ? tick : ""}</span><span><b>${esc(rc.name)}</b><span class="small gray" style="display:block">${r0(n.k)} cal · ${r0(n.p)} g protein</span></span></button>`; }).join("")}</section><button class="btn wide" data-close="1">Done</button>`; }
 
 // ===== Strength log: S.lifts[day] = [{ ex, name, u, sets: [{ w, r }] }] =====
 const REP_TOP = 12; // once every set reaches this many reps, suggest more weight
@@ -1051,23 +1077,24 @@ async function foundCode(code) { const s = sheet; stopScan(); if (s?.mode !== "s
 document.addEventListener("visibilitychange", () => { if (sheet?.mode !== "scan") return; if (document.hidden) stopScan(); else startScan(); });
 
 // ----- screens and taps for the three features above -----
-const EXTRA_SHEETS = { strength: strengthSheet, lift: liftSheet, exercise: exSheet, meal: mealSheet, scan: scanSheet };
+const EXTRA_SHEETS = { strength: strengthSheet, lift: liftSheet, exercise: exSheet, idea: ideaSheet, cook: cookSheet, mkpick: pickSheet, scan: scanSheet };
 const EXTRA_SUBMIT = {
   scform() { const c = $("#scNum").value.replace(/\D/g, ""); if (c.length < 8 || c.length > 14) return toast("A barcode number has 8 to 14 digits"); foundCode(bcode(c)); },
-  mlform() { const v = $("#mlText").value.trim(); if (!v) return; (S.meals[sheet.k] ??= []).push({ id: "m" + uid(), kind: "text", name: v, meal: sheet.meal }); saveMeals(); renderSheet(); } };
+  mkform() { const v = $("#mkIn").value.trim(); if (!v) return; const x = { id: uid(), idea: v }; S.make.push(x); persist("make"); openSheet({ mode: "idea", x, serv: 2 }); } };
 async function extraClick(d) {
   const s = sheet, again = () => { renderSheet(); };
-  // meals
-  if (d.mlweek) { weekOff = +d.mlweek; return "render"; }
-  if (d.mlday) return openSheet({ mode: "meal", k: d.mlday, meal: "Dinner" });
-  if (d.mlmeal) { s.meal = d.mlmeal; return again(); }
-  if (d.mlpick) { const i = d.mlpick.indexOf("|"), kind = d.mlpick.slice(0, i), ref = d.mlpick.slice(i + 1), ms = S.meals[s.k] ??= [], at = ms.findIndex(m => m.kind === kind && m.ref === ref && m.meal === s.meal);
-    if (at >= 0) ms.splice(at, 1); else ms.push({ id: "m" + uid(), kind, ref, name: (kind === "recipe" ? S.recipes : S.staples).find(x => x.id === ref).name, meal: s.meal });
-    if (!ms.length) delete S.meals[s.k]; saveMeals(); return again(); }
-  if (d.mldel) { S.meals[s.k] = S.meals[s.k].filter(m => m.id !== d.mldel); if (!S.meals[s.k].length) delete S.meals[s.k]; saveMeals(); return again(); }
-  if (d.mldiet) { const dd = { ...(S.settings.dietDays || {}) }; if (d.mldiet === plannedDiet(s.k)) delete dd[s.k]; else dd[s.k] = d.mldiet; S.settings.dietDays = dd; persist("settings"); return again(); }
-  if (d.mllog) { const k = today(), m = (S.meals[k] || []).find(x => x.id === d.mllog), f = m && mealFood(m); if (!f) return;
-    (S.food[k] ??= []).push({ name: f.f.name, brand: f.f.brand || "", amount: f.f.serv?.label || "1 serving", meal: m.meal, n: addN(zero(), f.n), at: Date.now(), src: f.f.recipe ? null : srcOf(f.f), qty: 1, unit: "serv" }); m.logged = true; persist("food", "meals"); toast("Logged " + m.name); return "render"; }
+  // recipes to make
+  if (d.mkopen) { const x = S.make.find(y => y.id === d.mkopen); return openSheet(x.ref && S.recipes.some(r => r.id === x.ref) ? { mode: "cook", id: x.ref } : { mode: "idea", x, serv: 2 }); }
+  if (d.mkdel) { unMake(S.make.find(y => y.id === d.mkdel)); return "render"; }
+  if (d.mkdone) { unMake(S.make.find(y => y.id === d.mkdone)); toast("Off the list. It's still in your recipes."); return closeSheet(); }
+  if (d.mkpick) return openSheet({ mode: "mkpick" });
+  if (d.mktog || d.ckmake) { const ref = d.mktog || s.id, x = S.make.find(y => y.ref === ref); if (x) unMake(x); else { S.make.push({ id: uid(), idea: S.recipes.find(r => r.id === ref).name, ref }); persist("make"); } if (d.ckmake) toast("Added to Recipes to make"); return again(); }
+  if (d.mkpaste) { let t; try { t = await navigator.clipboard.readText(); } catch { if (sheet === s) { s.box = true; renderSheet(); $("#mkText")?.focus(); } return; } if (sheet === s) useRecipe(t); return; }
+  if (d.mkuse) return useRecipe($("#mkText").value);
+  if (d.mkown) return openSheet({ mode: "recipe", makeId: s.x.id, rc: { id: uid(), name: s.x.idea, servings: Math.max(1, Math.round(+s.serv) || 2), totalG: null, items: [], isNew: true } });
+  if (d.ckopen) return openSheet({ mode: "cook", id: d.ckopen });
+  if (d.ckitem || d.ckall) { const rc = S.recipes.find(r => r.id === s.id); if (d.ckall) rc.items.filter(it => !it.pantry).forEach(it => groAdd(rc, it)); else { const it = rc.items[+d.ckitem]; if (onList(rc, it)) groDrop(rc, it.name); else groAdd(rc, it); }
+    persist("grocery"); if (d.ckall) toast("On your grocery list"); return again(); }
   // strength
   if (d.lflog) { const f = planOf(view).focus; return openSheet({ mode: "strength", regs: !f.length || f.includes("Full body") ? [...FOCI] : [...f] }); }
   if (d.lfreg) { s.regs = s.regs.includes(d.lfreg) ? s.regs.filter(x => x !== d.lfreg) : [...s.regs, d.lfreg]; return again(); }
@@ -1105,7 +1132,7 @@ function renderFood() {
       <div class="num">${r0(e.n.k)} cal<br><span class="small gray">${r0(e.n.p)}p · ${r0(e.n.fi)}f</span></div><button class="icon" data-del="${i}" aria-label="Remove ${esc(e.name)}">${xIcon}</button></div>`).join(""); }).join("");
   const bar = (v, g, label, max) => `<div><div class="row between small"><span>${label}</span><span class="${max && v > g ? "warn" : "gray"}">${r0(v)} / ${g} g${max ? " max" : ""}</span></div><div class="bar"><i class="${max && v > g ? "over" : ""}" style="width:${Math.min(100, v / g * 100)}%"></i></div></div>`;
   const recipes = S.recipes.map(rc => { const f = recipeFood(rc), per = f.unitOnly ? f.n : scaleN(f.n, f.serv.g / 100);
-    return `<div class="item"><div class="what"><b>${esc(rc.name)}</b><span class="small gray">${r0(per.k)} cal · ${r0(per.p)} g protein · ${r0(per.fi)} g fiber per serving</span></div>
+    return `<div class="item"><button class="what tapedit" data-ckopen="${esc(rc.id)}" aria-label="Open ${esc(rc.name)}"><b>${esc(rc.name)}</b><span class="small gray">${r0(per.k)} cal · ${r0(per.p)} g protein · ${r0(per.fi)} g fiber per serving</span></button>
       <button class="btn alt" data-logrc="${rc.id}">Log</button><button class="icon" data-editrc="${rc.id}" aria-label="Edit ${esc(rc.name)}"><svg width="18" height="18" viewBox="0 0 18 18" style="width:18px"><path d="M3 15l1-4 8-8 3 3-8 8-4 1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button></div>`; }).join("");
   const ff = fitFood(k), fit = ff ? `<h3>From your Fitbit log · ${kcal(ff.k)} cal</h3><div class="item"><div class="what"><b>Fitbit food log</b><span class="small gray">Everything logged in the Fitbit app this day</span></div>
       <div class="num">${kcal(ff.k)} cal<br><span class="small gray">${r0(ff.p)}p · ${r0(ff.fi)}f</span></div></div>` : "";
@@ -1253,6 +1280,7 @@ function renderSheet() {
       <section class="card"><div class="row between"><h2>Ingredients</h2><span class="small gray">${rc.items.length}</span></div>
         ${rc.items.map((it, i) => `<div class="item"><button class="what tapedit" data-edi="${i}" aria-label="Edit ${esc(it.name)}"><b>${esc(it.name)}</b><span class="small gray">${esc(it.amount)}</span></button><div class="num">${r0(it.n.k)} cal<br><span class="small gray">${r0(it.n.p)}p · ${r0(it.n.fi)}f</span></div><button class="icon" data-rmi="${i}" aria-label="Remove ${esc(it.name)}">${xIcon}</button></div>`).join("") || '<p class="small gray">No ingredients yet.</p>'}
         <button class="btn alt wide" style="margin-top:10px" data-addi="1">Add ingredient</button></section>
+      <section class="card"><label class="field"><span>Steps, one per line (optional)</span><textarea id="rcSteps" rows="4">${esc((rc.steps || []).join("\n"))}</textarea></label></section>
       <section class="card"><h2>Per serving</h2><div class="stats"><div class="stat"><span class="small gray">Calories</span><b>${r0(t.k / sv)}</b></div><div class="stat"><span class="small gray">Protein</span><b>${r0(t.p / sv)} g</b></div><div class="stat"><span class="small gray">Fiber</span><b>${r0(t.fi / sv)} g</b></div></div>
         <p class="small gray">Whole recipe: ${r0(t.k)} cal · ${r0(t.p)} g protein · ${r0(t.fi)} g fiber · ${r0(t.su)} g sugar</p></section>
       <button class="btn wide" data-saverc="1">Save recipe</button>${rc.isNew ? "" : '<div class="two"><button class="btn alt" data-duprc="1">Duplicate</button><button class="btn alt" data-delrc="1">Delete recipe</button></div>'}`;
@@ -1319,6 +1347,7 @@ function render() {
 function markProg() { document.querySelectorAll("[data-prog]").forEach(b => { const on = +b.dataset.prog === progIdx; b.classList.toggle("sel", on); b.setAttribute("aria-selected", on); }); }
 document.addEventListener("scroll", e => { if (e.target.id !== "slides") return; const sl = e.target, i = Math.round(sl.scrollLeft / sl.clientWidth); if (i !== progIdx) { progIdx = i; markProg(); } }, true);
 document.addEventListener("click", async e => {
+  if (e.target.closest("[data-mkask]")) { navigator.clipboard?.writeText(mkPrompt(sheet)).catch(() => {}); return; } // the link itself opens Claude
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
   if (d.tab) { tab = d.tab; try { history.replaceState(null, "", "#" + tab); } catch {} scrollTo(0, 0); }
   else if (d.prog) { progIdx = +d.prog; const sl = $("#slides"); sl?.scrollTo({ left: progIdx * sl.clientWidth, behavior: "smooth" }); return markProg(); }
@@ -1350,7 +1379,7 @@ document.addEventListener("click", async e => {
   else if (d.backup || d.copy) { const blob = JSON.stringify({ app: "training-day", v: 1, at: new Date().toISOString(), data: { ...S, settings: { ...S.settings, tok: undefined } } });
     if (d.copy) { try { await navigator.clipboard.writeText(blob); toast("Backup copied"); } catch { toast("Couldn't copy here"); } return; }
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([blob], { type: "application/json" })); a.download = `training-day-backup-${today()}.json`; a.click(); toast("Backup saved"); return; }
-  else if (d.demo) { if (demo) { demo = false; S = Object.fromEntries(KEYS.map(k => [k, load("td." + k, defOf(k))])); } else { demo = true; S = sampleData(); } view = today(); }
+  else if (d.demo) { if (demo) { demo = false; S = Object.fromEntries(KEYS.map(k => [k, load("td." + k, defOf(k))])); moveToMake(); } else { demo = true; S = sampleData(); } view = today(); }
   // sheet buttons
   else if (d.close) return closeSheet();
   else if (d.back) { if (sheet.mode === "entry" && sheet.kind === "item") { sheet = sheet.prev; renderSheet(); } else if (sheet.mode === "entry") closeSheet(); else if (sheet.mode === "amount" || sheet.mode === "custom" || EXTRA_SHEETS[sheet.mode]) { if (sheet.prev) { sheet = sheet.prev; renderSheet(); } else closeSheet(); } else if (sheet.mode === "search" && sheet.prev) { sheet = sheet.prev; renderSheet(); } else closeSheet(); return; }
@@ -1395,8 +1424,8 @@ document.addEventListener("click", async e => {
   else if (d.addi) { syncRecipeFields(); sheet = { mode: "search", target: "recipe", src: S.recents.length ? "mine" : "basics", prev: sheet, rcSheet: sheet }; renderSheet(); return; }
   else if (d.rmi) { syncRecipeFields(); sheet.rc.items.splice(+d.rmi, 1); renderSheet(); return; }
   else if (d.saverc) { syncRecipeFields(); const rc = sheet.rc; if (!rc.name.trim()) return toast("Give the recipe a name"); if (!rc.items.length) return toast("Add an ingredient first");
-    delete rc.isNew; S.recipes = [rc, ...S.recipes.filter(r => r.id !== rc.id)]; persist("recipes"); toast("Recipe saved"); return closeSheet(); }
-  else if (d.delrc) { S.recipes = S.recipes.filter(r => r.id !== sheet.rc.id); persist("recipes"); toast("Recipe deleted"); return closeSheet(); }
+    if (sheet.makeId) { const x = S.make.find(y => y.id === sheet.makeId); if (x) { x.ref = rc.id; persist("make"); } } delete rc.isNew; S.recipes = [rc, ...S.recipes.filter(r => r.id !== rc.id)]; persist("recipes"); toast("Recipe saved"); return closeSheet(); }
+  else if (d.delrc) { S.make.filter(x => x.ref === sheet.rc.id).forEach(unMake); S.recipes = S.recipes.filter(r => r.id !== sheet.rc.id); persist("recipes"); toast("Recipe deleted"); return closeSheet(); }
   else { const r = await extraClick(d); if (r !== "render") return; }
   render();
 });
@@ -1409,7 +1438,7 @@ function readEntry() { const s = sheet, e = JSON.parse(JSON.stringify(s.e)), num
   return e; }
 function readStaple() { const st = sheet.st, v = id => { const x = parseFloat($(id)?.value); return isFinite(x) ? x : null; };
   st.name = $("#sName").value.trim(); st.serv = { ...st.serv, label: $("#sServ").value.trim() || "1 serving" }; for (const [k] of NFIELDS) st.n[k] = v("#sn_" + k) ?? (k === "k" ? 0 : null); }
-function syncRecipeFields() { const rc = sheet?.rc; if (!rc) return; rc.name = $("#rcName")?.value ?? rc.name; rc.servings = parseFloat($("#rcServ")?.value) || null; rc.totalG = parseFloat($("#rcG")?.value) || null; }
+function syncRecipeFields() { const rc = sheet?.rc; if (!rc) return; rc.name = $("#rcName")?.value ?? rc.name; rc.servings = parseFloat($("#rcServ")?.value) || null; rc.totalG = parseFloat($("#rcG")?.value) || null; if ($("#rcSteps")) rc.steps = $("#rcSteps").value.split("\n").map(x => x.trim()).filter(Boolean); }
 document.addEventListener("input", e => {
   if (e.target.dataset?.lfset && sheet?.mode === "lift") { const [i, f] = e.target.dataset.lfset.split(":"); sheet.sets[+i][f] = e.target.value; return; }
   if (!sheet) return; const id = e.target.id;
@@ -1420,6 +1449,8 @@ document.addEventListener("input", e => {
   if (id === "pTo" && sheet?.mode === "stretch") { sheet.to = e.target.value; sheet.toAuto = false; }
   if (id === "eQty" && sheet?.e?.src) { const n = scaleN(sheet.e.src.n, factorOf(sheet.e.src, parseFloat(e.target.value) || 0, $("#eUnit").value)); for (const [k] of NFIELDS) { const el = $("#en_" + k); if (el) el.value = n[k] == null ? "" : k === "k" ? r0(n[k]) : r1(n[k]); } }
   if (id === "sq") sheet.q = e.target.value;
+  if (id === "mkServ" || id === "mkNote") { sheet[id === "mkServ" ? "serv" : "note"] = e.target.value; $("#mkAsk").href = askURL(sheet); }
+  if (id === "mkText") sheet.text = e.target.value;
   if (id === "sq" && sheet.src === "mine") { const pos = e.target.selectionStart; renderSheet(); const i = $("#sq"); i.focus(); i.setSelectionRange(pos, pos); }
 });
 document.addEventListener("change", async e => {
@@ -1431,7 +1462,7 @@ document.addEventListener("change", async e => {
     const nq = r1(u === "g" ? g : u === "oz" ? g / 28.3495 : /^p\d+$/.test(u) ? g / src.portions[+u.slice(1)].g : src.serv && !src.unitOnly ? g / src.serv.g : q); sheet.e.unit = u; $("#eQty").value = nq; }
   if (e.target.dataset?.fxtype && fx) { fx.pick[e.target.dataset.fxtype] = e.target.value; fx.msg = null; render(); }
   if (e.target.id === "restore") { const file = e.target.files[0]; if (!file) return;
-    try { const j = JSON.parse(await file.text()); if (j.app !== "training-day" || !j.data) throw 0; demo = false; S = { ...S, ...j.data }; persist(...KEYS); toast("Backup restored"); render(); } catch { toast("That file isn't a Training Day backup"); } }
+    try { const j = JSON.parse(await file.text()); if (j.app !== "training-day" || !j.data) throw 0; demo = false; S = { ...S, ...j.data }; if (!j.data.settings?.mealsMoved) S.settings = { ...S.settings, mealsMoved: false }; persist(...KEYS); moveToMake(); toast("Backup restored"); render(); } catch { toast("That file isn't a Training Day backup"); } }
 });
 document.addEventListener("submit", async e => {
   e.preventDefault(); const id = e.target.id;
@@ -1489,13 +1520,12 @@ function sampleData() {
   for (let i = 27; i >= 1; i--) { const k = addDays(t, -i), p = dayInfo(PLAN[dateOf(k).getDay()]), wk = Math.floor((27 - i) / 7); if (!data.days[k].wmin) continue;
     const up = p.focus.includes("Upper"), lo = p.focus.includes("Lower"); if (!up && !lo) continue;
     data.lifts[k] = up ? [lift("dbp", 15, [12, 12, 12], wk), lift("row", 17.5, [12, 10, 10], wk), lift("cur", 10, [12, 11, 10], wk)] : [lift("gsq", 25, [12, 12, 12], wk), lift("rdl", 30, [10, 10, 9], wk), lift("glb", 0, [15, 15, 15], wk)]; }
-  data.meals[t] = [{ id: "m1", kind: "recipe", ref: "chili", name: "Turkey chili", meal: "Dinner" }]; data.meals[addDays(t, 2)] = [{ id: "m2", kind: "recipe", ref: "chili", name: "Turkey chili", meal: "Dinner" }];
-  data.meals[addDays(t, 3)] = [{ id: "m3", kind: "staple", ref: "st:sa", name: "Salmon, cooked", meal: "Dinner" }, { id: "m4", kind: "staple", ref: "st:ve", name: "Roasted vegetables", meal: "Dinner" }];
-  const keep = S; S = data; syncGrocery(); S = keep;
+  data.recipes.unshift(TACOS()); data.make = [{ id: "k1", idea: "Tacos", ref: "walnut-tacos" }, { id: "k2", idea: "Miso salmon bowl" }];
   return data;
 }
 
 if (new URLSearchParams(location.search).has("demo")) { demo = true; S = sampleData(); }
+moveToMake();
 render();
 // GitHub Pages lets phones cache the page for 10 minutes, and Home Screen apps hold on longer.
 // So on open (and when coming back to the app) ask for the newest copy and reload if it changed.
