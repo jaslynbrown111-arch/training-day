@@ -372,7 +372,7 @@ const CLIENT_ID = "170034132802-dd09dnnpqj07uq22dst1iv8te7mhllkk.apps.googleuser
 const API = "https://health.googleapis.com/v4/users/me/dataTypes/";
 const SCOPES = ["activity_and_fitness", "nutrition", "health_metrics_and_measurements"].map(s => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`).join(" ");
 const DAYS = 28;
-const APP_VERSION = "2026-12-29.1"; // bump on every release: open apps compare it and reload
+const APP_VERSION = "2027-01-01.1"; // bump on every release: open apps compare it and reload
 
 // ===== Dates =====
 const pad = n => String(n).padStart(2, "0");
@@ -672,8 +672,9 @@ const offFood = p => { const n = p.nutriments || {}; let k = n["energy-kcal_100g
 const fdcFood = f => { const g = (...ids) => { for (const id of ids) { const x = (f.foodNutrients || []).find(n => String(n.nutrientNumber) === id); if (x && x.value != null) return x.value; } return null; };
   const k = g("208", "958", "957"); if (k == null) return null;
   const name = f.description.toLowerCase().replace(/(^|[ ,(])\w/g, m => m.toUpperCase());
+  const tiny = m => m.gramWeight < 5 && !/tsp|teaspoon|tbsp|tablespoon/i.test(m.disseminationText); // "1 berry" rounds to 0 g of everything, so offer cups first
   const seen = new Set(), portions = (f.foodMeasures || []).filter(m => m.gramWeight > 0 && (m.disseminationText || "").trim() && !/^quantity not specified$/i.test(m.disseminationText))
-    .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99)).map(m => ({ label: m.disseminationText.trim(), g: m.gramWeight })).filter(m => !seen.has(m.label) && seen.add(m.label)).slice(0, 8);
+    .sort((a, b) => tiny(a) - tiny(b) || (a.rank ?? 99) - (b.rank ?? 99)).map(m => ({ label: m.disseminationText.trim(), g: m.gramWeight })).filter(m => !seen.has(m.label) && seen.add(m.label)).slice(0, 8);
   return { id: "fdc:" + f.fdcId, name, brand: "USDA", n: { k, p: g("203"), fi: g("291"), su: g("269", "2000"), c: g("205"), fa: g("204"), as: g("539") }, serv: portions[0] || null, portions }; };
 async function offProduct(code) { // one product by barcode, or null when it isn't listed
   const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=code,product_name,product_name_en,brands,nutriments,serving_size,serving_quantity`);
@@ -700,10 +701,12 @@ async function searchFoods(src, q) {
 }
 async function usdaSearch(q) {
   // USDA: cache each search for a week, retry a hiccup once, and say clearly when the shared key has run out
-  const ck = "td.usda." + q.toLowerCase(); try { const c = JSON.parse(localStorage.getItem(ck) || "null"); if (c && Date.now() - c.at < 7 * 864e5) return c.foods.map(fdcFood).filter(Boolean); } catch {}
+  const ck = "td.usda2." + q.toLowerCase(), fresh = c => c && Date.now() - c.at < 7 * 864e5;
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith("td.usda.") || (k.startsWith("td.usda2.") && !fresh(JSON.parse(localStorage.getItem(k))))) localStorage.removeItem(k);
+    const c = JSON.parse(localStorage.getItem(ck) || "null"); if (c) return c.foods; } catch {}
   const key = S.settings.usdaKey || "DEMO_KEY", base = "https://api.nal.usda.gov/fdc/v1/foods/search?api_key=" + encodeURIComponent(key);
-  const get = types => fetch(base + "&" + new URLSearchParams({ query: q, pageSize: 25 }) + types).catch(() => null);
-  const post = () => fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q, dataType: ["Foundation", "SR Legacy", "Survey (FNDDS)"], pageSize: 25 }) }).catch(() => null);
+  const get = types => fetch(base + "&" + new URLSearchParams({ query: q, pageSize: 50 }) + types).catch(() => null);
+  const post = () => fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q, dataType: ["Foundation", "SR Legacy", "Survey (FNDDS)"], pageSize: 50 }) }).catch(() => null);
   // USDA has rejected some data-type filters with 400, so step down to simpler requests until one works
   const tries = [post, () => get("&dataType=Foundation,SR%20Legacy"), () => get("&dataType=Foundation&dataType=SR%20Legacy"), () => get("")];
   let r = null;
@@ -712,9 +715,34 @@ async function usdaSearch(q) {
   if (!r) throw new Error("Couldn't reach USDA. Check your connection and try again.");
   if (r.status === 429 || r.status === 403) throw new Error(key === "DEMO_KEY" ? "The shared USDA key has run out for now. Add your own free key under More → USDA key and this stops happening." : "USDA says your key is over its limit or not valid. Check it under More → USDA key.");
   if (!r.ok) { const m = await r.json().then(j => j.error?.message || j.message || "").catch(() => ""); throw new Error("USDA search failed (" + r.status + (m ? ": " + m : "") + "). Try again in a moment."); }
-  const foods = (await r.json()).foods || [];
-  try { localStorage.setItem(ck, JSON.stringify({ at: Date.now(), foods: foods.map(f => ({ fdcId: f.fdcId, description: f.description, dataType: f.dataType, foodNutrients: (f.foodNutrients || []).filter(n => ["203","204","205","208","269","291","539","2000","957","958"].includes(String(n.nutrientNumber))).map(n => ({ nutrientNumber: n.nutrientNumber, value: n.value, unitName: n.unitName })), foodMeasures: f.foodMeasures })) })); } catch {}
-  return foods.map(fdcFood).filter(Boolean);
+  const foods = ((await r.json()).foods || []).map(fdcFood).filter(Boolean);
+  try { localStorage.setItem(ck, JSON.stringify({ at: Date.now(), foods })); } catch {}
+  return foods;
+}
+// USDA lists the same food many times over. Rank by how plainly the name matches the search, and fold near-duplicates into the best one.
+const COOKED = /\b(cooked|roasted|baked|broiled|grilled|boiled|braised|stewed|fried|steamed|poached|scrambled|pan-browned|microwaved|rotisserie|sauteed|toasted|heated|(dry|moist) heat|prepared(?! with))\b/;
+const foodState = name => { const s = name.toLowerCase().replace(/from raw/g, ""); return /\b(raw|uncooked|unprepared|unheated)\b/.test(s) ? "raw" : COOKED.test(s) ? "cooked" : /\bdry\b/.test(s) ? "raw" : null; };
+const foodWords = s => (s.toLowerCase().replace(/\(alaska native\)|northern plains indians|navajo/g, "regional").replace(/salad or cooking|flesh and skin/g, "").match(/[a-z]+|\d+/g) || []).map(w => w.length < 4 ? w : w.replace(/ies$/, "y").replace(/(o|sh|ch|x|ss)es$/, "$1").replace(/([^su])s$/, "$1"));
+const wordSet = s => new Set(s.split(" "));
+const GENERIC = wordSet("fish nut seed cheese spice crustacean mollusk"); // USDA's filing words: "Fish, salmon"
+// words that don't change which food it is
+const PLAIN = wordSet("a and or of the in with without from to as ns nfs no not only all added fat salt broiler fryer meat skinless boneless raw uncooked fresh cooked dry moist heat roasted baked broiled grilled boiled regular plain commercial variety type mature enriched unenriched drained lean year round average unspecified purchased method eaten mixed specie nigari calcium sulfate usda cooking previously may have been fluid vitamin d milkfat");
+const PROCESSED = wordSet("breaded batter breading coated canned sweetened syrup sugared candied babyfood baby infant fast restaurant deli luncheon roll commodity regional powder dried dehydrated smoked salted fried juice nectar drink pastry cookie cake pie bar candy chip sauce gravy glazed honey flavor flavored flavour mix imitation substitute pickled kippered fermented solution seasoning seasoned seasoning stuffed sandwich soup salad dressing ingredient flour kfc popeye mcdonald quaker rotisserie nugget tender liver yogurt oil butter paste cereal snack cracker beverage bread biscuit burger sausage pudding dessert souffle pancake spaghetti pasta noodle leave sprouted human sheep goat buffalo evaporated condensed glazed scalloped pizza taco burrito formula muffin");
+function rankBasics(foods, q, state = "any") {
+  const want = [...new Set(foodWords(q))].filter(w => !["raw", "uncooked", "cooked"].includes(w)), asked = new Set(want);
+  let xs = foods.map((f, order) => { const words = foodWords(f.name), uniq = [...new Set(words)], hits = want.filter(w => uniq.includes(w)).length;
+    const extra = uniq.filter(w => !asked.has(w) && !PLAIN.has(w) && !GENERIC.has(w)), lead = words.filter(w => !PLAIN.has(w) && !GENERIC.has(w)), first = lead.findIndex(w => asked.has(w));
+    const score = hits * 10 - extra.length - extra.filter(w => PROCESSED.has(w)).length * 6 - Math.max(0, first) * 4 - (f.n.p == null ? 8 : 0) - (f.n.fi == null ? 3 : 0) - (/with salt/i.test(f.name) ? 1 : 0) - (/\bdry\b(?! (heat|roasted))/i.test(f.name) ? 2 : 0) - order / 100;
+    return { f, hits, score, state: foodState(f.name), head: lead.find(w => asked.has(w)) || lead[0], key: extra.sort().join(" ") }; });
+  const full = xs.filter(x => x.hits === want.length); if (full.length) xs = full;
+  const states = new Set(xs.map(x => x.state)), both = states.has("raw") && states.has("cooked");
+  if (both && state !== "any") xs = xs.filter(x => x.state === state);
+  xs.sort((a, b) => b.score - a.score);
+  const near = (a, b, k, abs) => a[k] == null || b[k] == null || Math.abs(a[k] - b[k]) <= abs;
+  const best = [];
+  for (const x of xs) { const n = x.f.n; if (x.score < xs[0].score - 7) break; // the rest are other products that only mention it
+    if (!best.some(y => y.state === x.state && y.head === x.head && (y.key === x.key && near(y.f.n, n, "k", Math.max(12, n.k * .12)) || near(y.f.n, n, "k", Math.max(6, n.k * .07)) && near(y.f.n, n, "p", Math.max(1, n.p * .07)) && near(y.f.n, n, "fi", .7) && near(y.f.n, n, "fa", 1.5)))) best.push(x); }
+  return { best: best.slice(0, 6).map(x => x.f), all: xs.map(x => x.f), both };
 }
 const recipeFood = rc => { const t = rc.items.reduce((a, it) => addN(a, it.n), zero()); const s = Math.max(1, rc.servings || 1);
   return rc.totalG > 0 ? { id: "rc:" + rc.id, name: rc.name, brand: "Recipe", n: scaleN(t, 100 / rc.totalG), serv: { g: rc.totalG / s, label: "1 serving" }, recipe: true }
@@ -1256,9 +1284,9 @@ function renderMore() {
 function openSheet(s) { sheet = s; renderSheet(); $("#sheet").classList.add("open"); document.body.style.overflow = "hidden"; }
 function closeSheet() { stopScan(); lastMode = null; sheet = null; $("#sheet").classList.remove("open"); document.body.style.overflow = ""; render(); }
 const top = (title, back) => `<div class="row between"><button class="icon" data-${back ? "back" : "close"}="1" aria-label="${back ? "Back" : "Close"}">${back ? caret(0) : xIcon}</button><h2>${title}</h2><span style="width:44px"></span></div>`;
-function foodRow(f, i) { const per = f.serv && !f.unitOnly ? scaleN(f.n, f.serv.g / 100) : f.unitOnly ? f.n : f.n;
-  const basis = f.unitOnly ? "per serving" : f.serv ? "per " + esc(f.serv.label) : "per 100 g", miss = f.n.p == null || f.n.fi == null;
-  return `<button class="pick" data-pick="${i}"><span class="what" style="flex:1"><b>${esc(f.name)}</b><span class="small gray">${esc(f.brand || "")}${f.brand ? " · " : ""}${r0(per.k)} cal ${basis}${miss ? " · some data missing" : ""}</span></span><span class="num small gray">${r0(per.p)}p<br>${per.fi == null ? "?" : r0(per.fi)}f</span></button>`; }
+function foodRow(f, i, per100, tag) { const per = !per100 && f.serv && !f.unitOnly ? scaleN(f.n, f.serv.g / 100) : f.n, g = v => v == null ? "?" : per100 && v < 10 ? r1(v) : r0(v);
+  const basis = f.unitOnly ? "per serving" : !per100 && f.serv ? "per " + esc(f.serv.label) : "per 100 g", miss = f.n.p == null || f.n.fi == null;
+  return `<button class="pick" data-pick="${i}"><span class="what" style="flex:1"><b>${esc(f.name)}</b><span class="small gray">${tag ? `<span style="color:var(--ink)">${tag}</span> · ` : esc(f.brand || "") + (f.brand ? " · " : "")}${r0(per.k)} cal ${basis}${miss ? " · " + (f.n.p == null ? "protein" : "fiber") + " not listed" : ""}</span></span><span class="num small gray">${g(per.p)}p<br>${g(per.fi)}f</span></button>`; }
 const pencil = '<svg width="18" height="18" viewBox="0 0 18 18" style="width:18px"><path d="M3 15l1-4 8-8 3 3-8 8-4 1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
 // units a food can be measured in (shared by the amount screen and the entry editor)
 const unitsFor = f => f.unitOnly ? [["serv", "servings"]] : f.portions?.length ? [...f.portions.map((p, i) => ["p" + i, `× ${p.label} (${r0(p.g)} g)`]), ["g", "grams"], ["oz", "ounces"]]
@@ -1272,16 +1300,19 @@ function renderSheet() {
   if (EXTRA_SHEETS[s.mode]) return EXTRA_SHEETS[s.mode](s, el);
   if (s.mode === "search") {
     const mine = [...S.recipes.filter(() => s.target === "log").map(recipeFood), ...S.recents].filter(f => !s.q || (f.name + " " + f.brand).toLowerCase().includes(s.q.toLowerCase()));
-    const list = s.src === "mine" ? mine : s.results || [];
+    const basics = s.src === "basics" && !s.note && s.results?.length ? rankBasics(s.results, s.asked || "", s.state || "any") : null;
+    const list = s.src === "mine" ? mine : basics ? (s.all ? basics.all : basics.best) : s.results || [], more = basics ? basics.all.length - basics.best.length : 0;
     s.list = list;
     el.innerHTML = `${top(s.target === "recipe" ? "Add ingredient" : s.target === "staple" ? "Add a staple" : "Add food", s.target === "recipe")}
       <div class="seg" role="tablist">${[["mine", "Recent"], ["brands", "Brands"], ["basics", "Basics"]].map(([v, l]) => `<button role="tab" aria-selected="${s.src === v}" class="${s.src === v ? "sel" : ""}" data-src="${v}">${l}</button>`).join("")}</div>
       <form class="row" id="sform"><input id="sq" type="search" enterkeyhint="search" value="${esc(s.q || "")}" placeholder="${s.src === "brands" ? "Brand and product, or barcode number" : s.src === "basics" ? "e.g. chicken breast raw, olive oil" : "Search your foods and recipes"}" aria-label="Search foods"><button class="btn" type="submit">Search</button></form>
       <button class="btn alt wide row" style="justify-content:center" data-scan="sheet">${barIcon} Scan a barcode</button>
-      <section class="card" style="padding-top:6px;padding-bottom:6px">${s.busy ? '<p class="gray">Searching…</p>' : s.err ? `<p class="warn">${esc(s.err)}</p>` : list.length ? list.map((f, i) => s.src === "mine" && !f.recipe ? `<div class="row" style="gap:4px;align-items:center">${foodRow(f, i)}<button class="icon" data-editf="${i}" aria-label="Edit ${esc(f.name)}">${pencil}</button></div>` : foodRow(f, i)).join("") : `<p class="gray">${s.src === "mine" ? "Foods you log show up here." : s.searched ? "No matches. Try other words, or add it yourself." : s.src === "brands" ? "Search Open Food Facts for packaged foods by brand." : "Search the USDA database for plain foods."}</p>`}</section>
+      ${basics?.both && !s.busy ? `<div class="seg" role="group" aria-label="Raw or cooked">${[["any", "Any"], ["raw", "Raw"], ["cooked", "Cooked"]].map(([v, l]) => `<button type="button" aria-pressed="${(s.state || "any") === v}" class="${(s.state || "any") === v ? "sel" : ""}" data-fstate="${v}">${l}</button>`).join("")}</div><p class="small gray" style="margin:0 6px">Match how it was when you weighed it. Raw includes dry.</p>` : ""}
+      <section class="card" style="padding-top:6px;padding-bottom:6px">${s.busy ? '<p class="gray">Searching…</p>' : s.err ? `<p class="warn">${esc(s.err)}</p>` : list.length ? list.map((f, i) => s.src === "mine" && !f.recipe ? `<div class="row" style="gap:4px;align-items:center">${foodRow(f, i)}<button class="icon" data-editf="${i}" aria-label="Edit ${esc(f.name)}">${pencil}</button></div>` : foodRow(f, i, !!basics, basics && !i && !s.all ? "Best match" : "")).join("") : `<p class="gray">${s.src === "mine" ? "Foods you log show up here." : s.searched ? "No matches. Try other words, or add it yourself." : s.src === "brands" ? "Search Open Food Facts for packaged foods by brand." : "Search the USDA database for plain foods."}</p>`}</section>
+      ${more > 0 && !s.busy ? `<button class="btn alt wide" data-fall="1">${s.all ? "Show best matches only" : `Show all ${basics.all.length} results`}</button>` : ""}
       <button class="btn alt wide" data-custom="1">Add a food from its label</button>
-      ${s.note && s.src === "basics" ? `<p class="small warn">${esc(s.note)}</p>` : s.src === "brands" ? '<p class="small gray">Food data from Open Food Facts, a free community database. Check the label if numbers look off.</p>' : s.src === "basics" ? '<p class="small gray">Food data from USDA FoodData Central, per 100 g.</p>' : ""}`;
-    setTimeout(() => $("#sq")?.focus(), 30);
+      ${s.note && s.src === "basics" ? `<p class="small warn">${esc(s.note)}</p>` : s.src === "brands" ? '<p class="small gray">Food data from Open Food Facts, a free community database. Check the label if numbers look off.</p>' : s.src === "basics" ? '<p class="small gray">Food data from USDA FoodData Central, per 100 g. p is protein, f is fiber, and ? means USDA left it blank.</p>' : ""}`;
+    if (!s.results?.length) setTimeout(() => $("#sq")?.focus(), 30); // keep the keyboard down once there are results to read
   } else if (s.mode === "amount") {
     const f = s.food, units = unitsFor(f);
     s.unit ??= units[0][0]; s.qty ??= s.unit === "g" ? 100 : 1;
@@ -1348,7 +1379,7 @@ function renderSheet() {
 const defaultMeal = () => { const h = new Date().getHours(); return h < 11 ? "Breakfast" : h < 15 ? "Lunch" : h < 21 ? "Dinner" : "Snacks"; };
 function amountText(f, qty, unit) { if (/^p\d+$/.test(unit || "")) { const p = f.portions[+unit.slice(1)]; return (qty === 1 ? "" : r1(qty) + " × ") + p.label + ` (${r0(qty * p.g)} g)`; } return unit === "g" ? r1(qty) + " g" : unit === "oz" ? r1(qty) + " oz" : (qty === 1 ? "" : r1(qty) + " × ") + (f.serv?.label || "serving"); }
 function updatePreview() { const s = sheet; if (!s || s.mode !== "amount") return; const n = scaleN(s.food.n, factorOf(s.food, +s.qty || 0, s.unit)), el = $("#preview");
-  if (el) el.innerHTML = `<div class="stat"><span class="small gray">Calories</span><b>${r0(n.k)}</b></div><div class="stat"><span class="small gray">Protein</span><b>${r0(n.p)} g</b></div><div class="stat"><span class="small gray">Fiber</span><b>${n.fi == null ? "?" : r0(n.fi) + " g"}</b></div>${s.food.unitOnly || s.unit === "g" ? "" : `<p class="small gray" style="grid-column:1/-1;margin:0">≈ ${r0(factorOf(s.food, +s.qty || 0, s.unit) * 100)} g</p>`}`; }
+  if (el) el.innerHTML = `<div class="stat"><span class="small gray">Calories</span><b>${r0(n.k)}</b></div><div class="stat"><span class="small gray">Protein</span><b>${n.p == null ? "?" : r0(n.p) + " g"}</b></div><div class="stat"><span class="small gray">Fiber</span><b>${n.fi == null ? "?" : r0(n.fi) + " g"}</b></div>${s.food.unitOnly || s.unit === "g" ? "" : `<p class="small gray" style="grid-column:1/-1;margin:0">≈ ${r0(factorOf(s.food, +s.qty || 0, s.unit) * 100)} g</p>`}`; }
 
 // ===== Render =====
 function render() {
@@ -1407,6 +1438,8 @@ document.addEventListener("click", async e => {
   else if (d.close) return closeSheet();
   else if (d.back) { if (sheet.mode === "entry" && sheet.kind === "item") { sheet = sheet.prev; renderSheet(); } else if (sheet.mode === "entry") closeSheet(); else if (sheet.mode === "amount" || sheet.mode === "custom" || EXTRA_SHEETS[sheet.mode]) { if (sheet.prev) { sheet = sheet.prev; renderSheet(); } else closeSheet(); } else if (sheet.mode === "search" && sheet.prev) { sheet = sheet.prev; renderSheet(); } else closeSheet(); return; }
   else if (d.src) { sheet.src = d.src; sheet.results = null; sheet.err = null; sheet.searched = false; renderSheet(); return; }
+  else if (d.fstate) { sheet.state = d.fstate; renderSheet(); return; }
+  else if (d.fall) { sheet.all = !sheet.all; renderSheet(); return; }
   else if (d.pick) { const f = sheet.list[+d.pick]; sheet = { mode: "amount", target: sheet.target, food: f, prev: sheet, rcSheet: sheet.rcSheet }; renderSheet(); return; }
   else if (d.diet) { S.settings.diet = d.diet; persist("settings"); }
   else if (d.dietday) { const dd = { ...(S.settings.dietDays || {}) }, t = today(); if (d.dietday === plannedDiet(t)) delete dd[t]; else dd[t] = d.dietday; S.settings.dietDays = dd; persist("settings"); }
@@ -1499,7 +1532,7 @@ document.addEventListener("submit", async e => {
   if (id === "gform2") { const v = $("#gIn").value.trim(); if (!v) return; S.grocery = [...(S.grocery || []), { id: "g" + Date.now().toString(36), name: v, done: false }]; persist("grocery"); return render(); }
   if (id === "kform") { S.settings.usdaKey = $("#kIn").value.trim(); persist("settings"); toast("Key saved"); }
   if (id === "sform") { const s = sheet, q = $("#sq").value.trim(); s.q = q; if (s.src === "mine") return renderSheet(); if (!q) return;
-    s.busy = true; s.err = null; s.note = null; renderSheet();
+    s.busy = true; s.err = null; s.note = null; s.all = false; s.asked = q; s.state = foodState(q) || "any"; renderSheet();
     try { s.results = await searchFoods(s.src, q); } catch (err) { s.err = err.message && !/fetch/i.test(err.message) ? err.message : "Couldn't reach the food database. Check your connection."; s.results = []; }
     s.busy = false; s.searched = true; if (sheet === s) renderSheet(); }
   if (id === "cform") { const v = x => { const n = parseFloat($(x).value); return isFinite(n) ? n : null; }, g = v("#cG"), s = sheet;

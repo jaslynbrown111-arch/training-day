@@ -3,7 +3,7 @@
 A phone web app for training and nutrition, synced with Fitbit through the Google Health API. Live at https://jaslynbrown111-arch.github.io/training-day/
 
 - **Today:** the day's plan and cardio target, checklist (Workout, Cardio, Steps, Protein, Fiber), calories burned vs eaten with a real deficit, weekly heart-zone load with ease-off / push nudges, the week and the last 4 weeks.
-- **Food:** search brands (Open Food Facts) or basic foods (USDA, with household portions), add from a label, recipes, plus your Fitbit food log.
+- **Food:** search brands (Open Food Facts) or basic foods (USDA: best matches first, near-duplicates hidden, Raw/Cooked switch, household portions), add from a label, recipes, plus your Fitbit food log.
 - **Plan:** ideas from your staples, a Recipes to make list (each idea becomes a recipe through your own Claude app, then its ingredients go on the grocery list), diet per day or stretch.
 - **Strength log** (Today → Log strength): sets, weights and reps per exercise, with last time's numbers.
 - **Barcode scan** (Food): camera, photo or typed number, with your corrections remembered per barcode.
