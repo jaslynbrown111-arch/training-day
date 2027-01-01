@@ -857,23 +857,46 @@ const fits = (st, diet) => !ALLOW[diet] || (st.tags || []).every(t => ALLOW[diet
 // what's left today: protein to goal, and calories to stay at the middle of the deficit goal
 function leftToday() { const k = today(), tot = dayTotals(k), cb = calib(), out = projectedOut(k), mid = (GOALS.deficit[0] + GOALS.deficit[1]) / 2;
   const cal = out != null ? Math.round(out - mid / (cb.factor || 1) - tot.k) : null; return { p: Math.max(0, Math.round(GOALS.protein - tot.p)), cal, tot }; }
+// Ready-made meals for "Ideas for today", one serving each (approximate USDA values): name, what's in it, when it suits, animal foods, [kcal, protein, fiber, sugar, carbs, fat].
+// Same shape as a staple, so logging and editing work the same way.
+const idea = (id, name, what, slots, tags, [k, p, fi, su, c, fa]) => ({ id, name, what, slots, tags, kind: "meal", brand: "", n: { k, p, fi, su, c, fa, as: 0 }, serv: { g: 100, label: "1 serving" }, unitOnly: true });
+const MEAL_IDEAS = [
+  idea("mi:yogurt", "Greek yogurt bowl", "1 cup Greek yogurt, 1/2 cup strawberries, 1/3 cup rolled oats, 2 tbsp almonds", ["Breakfast"], ["dairy"], [364.5, 31.3, 6.5, 12.0, 36.1, 11.9]),
+  idea("mi:eggs", "Egg and cottage cheese scramble on toast", "2 eggs, 1/2 cup cottage cheese, 1 cup spinach, 1 slice whole wheat bread", ["Breakfast"], ["dairy", "egg"], [361.9, 29.3, 2.6, 6.4, 20.9, 17.8]),
+  idea("mi:lentil", "Lentil, egg and feta salad", "1/2 cup lentils, 2 hard-boiled eggs, 1 oz feta, 2 cups mixed greens, 1 cup cucumber and tomato", ["Lunch"], ["dairy", "egg"], [445.2, 27.5, 10.3, 6.9, 28.4, 25.3]),
+  idea("mi:edam", "Edamame quinoa bowl with feta", "3/4 cup edamame, 3/4 cup quinoa, 1 oz feta, 1/2 bell pepper", ["Lunch"], ["dairy"], [479.5, 24.5, 11.2, 7.4, 44.6, 23.9]),
+  idea("mi:stir", "Crispy tofu and broccoli stir-fry", "extra-firm tofu, broccoli, bell pepper, brown rice", ["Lunch", "Dinner"], [], [578.9, 35.8, 10.1, 7.2, 57.0, 25.3]),
+  idea("mi:chili", "Tempeh black bean chili", "tempeh, black beans, crushed tomatoes, onion, bell pepper, cheddar", ["Lunch", "Dinner"], ["dairy"], [562.3, 36.9, 15.7, 14.2, 41.2, 31.9]),
+  idea("mi:salmon", "Roast salmon, potatoes and broccoli", "5 oz salmon, 1 medium potato, 1 1/2 cups broccoli", ["Dinner"], ["sea"], [551.7, 36.1, 7.1, 3.7, 38.7, 28.7]),
+  idea("mi:shrimp", "Shrimp tacos with cabbage and avocado", "6 oz shrimp, 3 small corn tortillas, 1 cup cabbage, 1/3 avocado, 1 tbsp lime juice", ["Lunch", "Dinner"], ["sea"], [489.9, 40.6, 10.6, 3.7, 43.0, 19.8]),
+];
+const stapleOrIdea = id => (S.staples || []).find(x => x.id === id) || MEAL_IDEAS.find(x => x.id === id);
+// full meals score lower per calorie than small pairings, so they get a boost at mealtimes. They must suit the time of day and diet, and not be logged already; the order shifts daily, and seafood gets a nudge on training days
+function mealIdeas(diet, mealTime) {
+  if (!mealTime) return []; const t = today(), slot = defaultMeal(), had = new Set(dayFood(t).map(e => e.name));
+  const ok = MEAL_IDEAS.filter(m => m.slots.includes(slot) && fits(m, diet) && !had.has(m.name)), turn = ok.length ? dateOf(t).getDate() % ok.length : 0;
+  return ok.map((m, i) => ({ m, boost: 6 * (i === turn ? 1.3 : 1) * (m.tags.includes("sea") && planOf(t).type === "train" ? 1.2 : 1) }));
+}
 function suggestions(n = 3) {
   const left = leftToday(), diet = dietFor(today()), h = new Date().getHours(), mealTime = (h >= 7 && h < 10) || (h >= 11 && h < 14) || (h >= 17 && h < 20);
   const sts = (S.staples || []).filter(st => fits(st, diet)), by = kd => sts.filter(st => st.kind === kd), sum = items => items.reduce((a, it) => addN(a, it.n), zero());
   // at meal times suggest a main protein with a side; otherwise snacks, alone or with a small side
   const snacks = [...by("snack").map(x => [x]), ...by("snack").flatMap(x => by("side").filter(y => y.n.k <= 120 && (y.n.p || 0) < 3 && (y.n.su || 0) >= 5).map(y => [x, y]))], meals = by("protein").flatMap(x => by("side").map(y => [x, y]));
-  const cands = mealTime ? [...meals, ...snacks] : [...snacks, ...meals];
+  const ideas = mealIdeas(diet, mealTime), boostOf = new Map(ideas.map(x => [x.m.id, x.boost]));
+  const cands = mealTime ? [...ideas.map(x => [x.m]), ...meals, ...snacks] : [...snacks, ...meals];
   const cap = left.cal == null ? 700 : Math.max(150, left.cal + 50);
-  const scored = cands.map(items => { const t = sum(items), meal = items.some(i => i.kind === "protein") && items.length > 1;
-    let sc = left.p > 0 ? (Math.min(t.p, left.p) + 0.5 * (t.fi || 0)) / Math.max(t.k, 60) : ((t.fi || 0) + 0.3 * t.p) / Math.max(t.k, 60); if (meal === mealTime) sc *= 1.6; if (t.k > cap) sc *= 0.2; return { items, t, sc, meal }; })
+  const scored = cands.map(items => { const t = sum(items), ready = boostOf.get(items[0].id), meal = !!ready || items.some(i => i.kind === "protein") && items.length > 1;
+    let sc = left.p > 0 ? (Math.min(t.p, left.p) + 0.5 * (t.fi || 0)) / Math.max(t.k, 60) : ((t.fi || 0) + 0.3 * t.p) / Math.max(t.k, 60); if (ready) sc *= ready; else if (meal === mealTime) sc *= 1.6; if (t.k > cap) sc *= 0.2; return { items, t, sc, meal }; })
     .sort((a, b) => b.sc - a.sc), out = [], used = new Set();
-  for (const c of scored) { if (c.items.some(i => used.has(i.id))) continue; c.items.forEach(i => used.add(i.id)); out.push(c); if (out.length >= n) break; }
+  for (const c of scored) { if (c.items.some(i => used.has(i.id))) continue;
+    if (n > 1 && c.items[0].kind === "meal" && out.filter(x => x.items[0].kind === "meal").length >= n - 1) continue; // always leave room for one from the staples
+    c.items.forEach(i => used.add(i.id)); out.push(c); if (out.length >= n) break; }
   return { left, diet, list: out };
 }
-function logStaples(ids) { const k = today(); for (const id of ids) { const st = S.staples.find(x => x.id === id); if (!st) continue;
+function logStaples(ids) { const k = today(); for (const id of ids) { const st = stapleOrIdea(id); if (!st) continue;
   (S.food[k] ??= []).push({ name: st.name, brand: st.brand || "", amount: st.serv.label, meal: defaultMeal(), n: addN(zero(), st.n), at: Date.now(), src: srcOf(st), qty: 1, unit: "serv" }); }
-  persist("food"); toast("Logged " + ids.map(id => S.staples.find(x => x.id === id)?.name).filter(Boolean).join(" + ")); }
-const sugRow = c => `<div class="item"><div class="what"><b>${c.items.map(i => esc(i.name)).join(" + ")}</b><span class="small gray">${r0(c.t.k)} cal · ${r0(c.t.p)} g protein · ${r0(c.t.fi)} g fiber</span></div><button class="btn alt" data-stlogs="${c.items.map(i => i.id).join(",")}">Log</button></div>`;
+  persist("food"); toast("Logged " + ids.map(id => stapleOrIdea(id)?.name).filter(Boolean).join(" + ")); }
+const sugRow = c => `<div class="item"><div class="what"><b>${c.items.map(i => esc(i.name)).join(" + ")}</b><span class="small gray">${r0(c.t.k)} cal · ${r0(c.t.p)} g protein · ${r0(c.t.fi)} g fiber</span>${c.items[0].what ? `<span class="small gray" style="display:block">${esc(c.items[0].what)}</span>` : ""}</div><button class="btn alt" data-stlogs="${c.items.map(i => i.id).join(",")}">Log</button></div>`;
 function sugCard(compact) { const sg = suggestions(compact ? 1 : 3), l = sg.left;
   if (!(S.staples || []).length) return compact ? "" : '<section class="card"><h2>Ideas for today</h2><p class="small gray">Add a few staples below to get ideas.</p></section>';
   if (compact && (l.p < 8 || !sg.list.length)) return "";
