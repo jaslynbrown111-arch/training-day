@@ -380,7 +380,7 @@ const CLIENT_ID = "170034132802-dd09dnnpqj07uq22dst1iv8te7mhllkk.apps.googleuser
 const API = "https://health.googleapis.com/v4/users/me/dataTypes/";
 const SCOPES = ["activity_and_fitness", "nutrition", "health_metrics_and_measurements"].map(s => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`).join(" ");
 const DAYS = 28;
-const APP_VERSION = "2027-01-02.4"; // bump on every release: open apps compare it and reload
+const APP_VERSION = "2027-01-02.6"; // bump on every release: open apps compare it and reload
 
 // ===== Dates =====
 const pad = n => String(n).padStart(2, "0");
@@ -1312,6 +1312,11 @@ function renderMore() {
 function openSheet(s) { sheet = s; renderSheet(); $("#sheet").classList.add("open"); document.body.style.overflow = "hidden"; }
 function closeSheet() { stopScan(); lastMode = null; sheet = null; $("#sheet").classList.remove("open"); document.body.style.overflow = ""; render(); }
 const top = (title, back) => `<div class="row between"><button class="icon" data-${back ? "back" : "close"}="1" aria-label="${back ? "Back" : "Close"}">${back ? caret(0) : xIcon}</button><h2>${title}</h2><span style="width:44px"></span></div>`;
+const starIcon = on => `<svg width="20" height="20" viewBox="0 0 20 20" style="width:20px"><path d="M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z" fill="${on ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+// The staple already saved from this food, if any (kept by food id, so renaming the staple doesn't lose the link)
+const stapleOf = f => (S.staples || []).find(st => (st.from && st.from === f.id) || (st.name.toLowerCase() === f.name.toLowerCase() && (st.brand || "").toLowerCase() === (f.brand || "").toLowerCase()));
+// Staple form for a food at the amount entered. prev = where Back goes, ret = where to land after saving (none = close).
+const newStapleSheet = (f, n, amount, prev, ret) => ({ mode: "staple", isNew: true, prev, ret, st: { id: "st:" + Date.now().toString(36), from: f.id, name: f.name, brand: f.brand || "", n: addN(zero(), n), serv: { g: 100, label: amount }, unitOnly: true, tags: [], kind: n.p >= 12 ? "protein" : "snack" } });
 function foodRow(f, i, per100, tag) { const d = drinkOf(f), per = d ? scaleN(f.n, d.g * d.pour / 100) : !per100 && f.serv && !f.unitOnly ? scaleN(f.n, f.serv.g / 100) : f.n, g = v => v == null ? "?" : per100 && v < 10 ? r1(v) : r0(v);
   const basis = d ? `per ${d.pour} fl oz` : f.unitOnly ? "per serving" : !per100 && f.serv ? "per " + esc(f.serv.label) : "per 100 g", miss = f.n.p == null || f.n.fi == null;
   return `<button class="pick" data-pick="${i}"><span class="what" style="flex:1"><b>${esc(f.name)}</b><span class="small gray">${tag ? `<span style="color:var(--ink)">${tag}</span> · ` : esc(f.brand || "") + (f.brand ? " · " : "")}${r0(per.k)} cal ${basis}${miss ? " · " + (f.n.p == null ? "protein" : "fiber") + " not listed" : ""}</span></span><span class="num small gray">${g(per.p)}p<br>${g(per.fi)}f</span></button>`; }
@@ -1338,7 +1343,8 @@ function renderSheet() {
       <form class="row" id="sform"><input id="sq" type="search" enterkeyhint="search" value="${esc(s.q || "")}" placeholder="${s.src === "brands" ? "Brand and product, or barcode number" : s.src === "basics" ? "e.g. chicken breast raw, olive oil" : "Search your foods and recipes"}" aria-label="Search foods"><button class="btn" type="submit">Search</button></form>
       <button class="btn alt wide row" style="justify-content:center" data-scan="sheet">${barIcon} Scan a barcode</button>
       ${basics?.both && !s.busy ? `<div class="seg" role="group" aria-label="Raw or cooked">${[["any", "Any"], ["raw", "Raw"], ["cooked", "Cooked"]].map(([v, l]) => `<button type="button" aria-pressed="${(s.state || "any") === v}" class="${(s.state || "any") === v ? "sel" : ""}" data-fstate="${v}">${l}</button>`).join("")}</div><p class="small gray" style="margin:0 6px">Match how it was when you weighed it. Raw includes dry.</p>` : ""}
-      <section class="card" style="padding-top:6px;padding-bottom:6px">${s.busy ? '<p class="gray">Searching…</p>' : s.err ? `<p class="warn">${esc(s.err)}</p>` : list.length ? list.map((f, i) => s.src === "mine" && !f.recipe ? `<div class="row" style="gap:4px;align-items:center">${foodRow(f, i)}<button class="icon" data-editf="${i}" aria-label="Edit ${esc(f.name)}">${pencil}</button></div>` : foodRow(f, i, !!basics, basics && !i && !s.all ? "Best match" : "")).join("") : `<p class="gray">${s.src === "mine" ? "Foods you log show up here." : s.searched ? "No matches. Try other words, or add it yourself." : s.src === "brands" ? "Search Open Food Facts for packaged foods by brand." : "Search the USDA database for plain foods."}</p>`}</section>
+      <section class="card" style="padding-top:6px;padding-bottom:6px">${s.busy ? '<p class="gray">Searching…</p>' : s.err ? `<p class="warn">${esc(s.err)}</p>` : list.length ? list.map((f, i) => s.src === "mine" && !f.recipe ? `<div class="row" style="gap:4px;align-items:center">${foodRow(f, i)}${s.target === "log" ? `<button class="icon" data-fstar="${i}" aria-label="${stapleOf(f) ? `Edit staple ${esc(f.name)}` : `Add ${esc(f.name)} to my staples`}">${starIcon(!!stapleOf(f))}</button>` : ""}<button class="icon" data-editf="${i}" aria-label="Edit ${esc(f.name)}">${pencil}</button></div>` : foodRow(f, i, !!basics, basics && !i && !s.all ? "Best match" : "")).join("") : `<p class="gray">${s.src === "mine" ? "Foods you log show up here." : s.searched ? "No matches. Try other words, or add it yourself." : s.src === "brands" ? "Search Open Food Facts for packaged foods by brand." : "Search the USDA database for plain foods."}</p>`}</section>
+      ${s.src === "mine" && s.target === "log" && S.recents.length ? '<p class="small gray" style="margin:0 6px">Tap a star to add that food to your staples. Filled stars are already there.</p>' : ""}
       ${more > 0 && !s.busy ? `<button class="btn alt wide" data-fall="1">${s.all ? "Show best matches only" : `Show all ${basics.all.length} results`}</button>` : ""}
       <button class="btn alt wide" data-custom="1">Add a food from its label</button>
       ${s.note && s.src === "basics" ? `<p class="small warn">${esc(s.note)}</p>` : s.src === "brands" ? '<p class="small gray">Food data from Open Food Facts, a free community database. Check the label if numbers look off.</p>' : s.src === "basics" ? '<p class="small gray">Food data from USDA FoodData Central, per 100 g (drinks per glass). p is protein, f is fiber, and ? means USDA left it blank.</p>' : ""}`;
@@ -1352,6 +1358,7 @@ function renderSheet() {
       ${s.target === "staple" ? '<p class="small gray">This amount becomes one serving of the staple.</p>' : ""}${s.target === "log" ? `<label class="field" style="margin-top:10px"><span>Meal</span><select id="meal">${MEALS.map(m => `<option ${m === (s.meal || defaultMeal()) ? "selected" : ""}>${m}</option>`).join("")}</select></label>` : ""}
       <div class="stats" id="preview"></div></section>
       <button class="btn wide" data-confirm="1">${s.target === "recipe" ? "Add to recipe" : s.target === "staple" ? "Next" : "Log it"}</button>
+      ${s.target === "log" ? `<button class="btn alt wide row" style="justify-content:center;gap:8px" data-amtstaple="1">${starIcon(!!stapleOf(f))} ${stapleOf(f) ? "In my staples. Edit" : "Add to my staples"}</button>` : ""}
       ${s.code ? `<button class="btn alt wide" data-scfix="1">Fix the numbers</button><p class="small gray">${S.barcodes[s.code] ? "These are your saved numbers for this barcode." : "From Open Food Facts, a free community database. If the label says something else, fix it once and the app remembers it for this barcode."}</p>` : ""}`;
     updatePreview();
   } else if (s.mode === "recipe") {
@@ -1385,7 +1392,7 @@ function renderSheet() {
       <button class="btn wide" type="submit">Save</button></form>`;
   } else if (s.mode === "staple") {
     const st = s.st, chip = (v, l) => `<button class="chip${(st.tags || []).includes(v) ? " sel" : ""}" data-sttag="${v}" aria-pressed="${(st.tags || []).includes(v)}">${l}</button>`;
-    el.innerHTML = `${top(s.isNew ? "New staple" : "Edit staple")}<section class="card" style="display:grid;gap:10px">
+    el.innerHTML = `${top(s.isNew ? "New staple" : "Edit staple", !!s.prev)}<section class="card" style="display:grid;gap:10px">
       <label class="field"><span>Name</span><input id="sName" value="${esc(st.name)}"></label><label class="field"><span>One serving is</span><input id="sServ" value="${esc(st.serv.label)}"></label>
       <p class="small gray" style="margin:0">Per serving:</p><div class="three">${NFIELDS.map(([k, l]) => `<label class="field"><span>${l}</span><input id="sn_${k}" inputmode="decimal" value="${st.n[k] == null ? "" : k === "k" ? r0(st.n[k]) : r1(st.n[k])}"></label>`).join("")}</div>
       <p class="small gray" style="margin:0">Contains (leave all off if it's plant-based)</p><div class="row wrap" style="gap:6px">${chip("dairy", "Dairy")}${chip("egg", "Eggs")}${chip("sea", "Seafood")}${chip("meat", "Meat")}</div>
@@ -1469,7 +1476,7 @@ document.addEventListener("click", async e => {
   else if (d.demo) { if (demo) { demo = false; S = Object.fromEntries(KEYS.map(k => [k, load("td." + k, defOf(k))])); moveToMake(); } else { demo = true; S = sampleData(); } view = today(); }
   // sheet buttons
   else if (d.close) return closeSheet();
-  else if (d.back) { if (sheet.mode === "entry" && sheet.kind === "item") { sheet = sheet.prev; renderSheet(); } else if (sheet.mode === "entry") closeSheet(); else if (sheet.mode === "amount" || sheet.mode === "custom" || EXTRA_SHEETS[sheet.mode]) { if (sheet.prev) { sheet = sheet.prev; renderSheet(); } else closeSheet(); } else if (sheet.mode === "search" && sheet.prev) { sheet = sheet.prev; renderSheet(); } else closeSheet(); return; }
+  else if (d.back) { if (sheet.mode === "entry" && sheet.kind === "item") { sheet = sheet.prev; renderSheet(); } else if (sheet.mode === "entry") closeSheet(); else if (sheet.mode === "amount" || sheet.mode === "custom" || sheet.mode === "staple" || EXTRA_SHEETS[sheet.mode]) { if (sheet.prev) { sheet = sheet.prev; renderSheet(); } else closeSheet(); } else if (sheet.mode === "search" && sheet.prev) { sheet = sheet.prev; renderSheet(); } else closeSheet(); return; }
   else if (d.src) { sheet.src = d.src; sheet.results = null; sheet.err = null; sheet.searched = false; renderSheet(); return; }
   else if (d.fstate) { sheet.state = d.fstate; renderSheet(); return; }
   else if (d.fall) { sheet.all = !sheet.all; renderSheet(); return; }
@@ -1488,8 +1495,8 @@ document.addEventListener("click", async e => {
   else if (d.stedit) { const st = S.staples.find(x => x.id === d.stedit); return openSheet({ mode: "staple", st: JSON.parse(JSON.stringify(st)) }); }
   else if (d.sttag) { readStaple(); const tg = new Set(sheet.st.tags || []); tg.has(d.sttag) ? tg.delete(d.sttag) : tg.add(d.sttag); sheet.st.tags = [...tg]; renderSheet(); return; }
   else if (d.stkind) { readStaple(); sheet.st.kind = d.stkind; renderSheet(); return; }
-  else if (d.stsave) { readStaple(); const st = sheet.st; if (!st.name) return toast("Give it a name"); S.staples = [st, ...(S.staples || []).filter(x => x.id !== st.id)]; persist("staples"); toast("Staple saved"); return closeSheet(); }
-  else if (d.stdel) { S.staples = S.staples.filter(x => x.id !== sheet.st.id); persist("staples"); toast("Staple deleted"); return closeSheet(); }
+  else if (d.stsave) { readStaple(); const st = sheet.st; if (!st.name) return toast("Give it a name"); S.staples = [st, ...(S.staples || []).filter(x => x.id !== st.id)]; persist("staples"); toast("Staple saved"); return leaveStaple(); }
+  else if (d.stdel) { S.staples = S.staples.filter(x => x.id !== sheet.st.id); persist("staples"); toast("Staple deleted"); return leaveStaple(); }
   else if (d.estaple) { const e = readEntry(); if (!e) return; sheet = { mode: "staple", isNew: true, st: { id: "st:" + Date.now().toString(36), name: e.name, brand: e.brand || "", n: addN(zero(), e.n), serv: { g: 100, label: e.amount || "1 serving" }, unitOnly: true, tags: [], kind: e.n.p >= 12 ? "protein" : "snack" } }; renderSheet(); return; }
   else if (d.fed) { const m = { ...(S.manual[view] || {}) }; if (m.fed) delete m.fed; else m.fed = true; S.manual[view] = m; persist("manual"); }
   else if (d.edit) { const e = S.food[view][+d.edit]; return openSheet({ mode: "entry", kind: "log", idx: +d.edit, e: JSON.parse(JSON.stringify(e)) }); }
@@ -1501,12 +1508,17 @@ document.addEventListener("click", async e => {
     sheet = { ...s, idx: s.idx + 1, e: JSON.parse(JSON.stringify(copy)) }; renderSheet(); toast("Duplicated. You're editing the copy."); if (s.kind === "log") render(); return; }
   else if (d.edel) { const s = sheet; if (s.kind === "log") { S.food[view].splice(s.idx, 1); persist("food"); toast("Entry deleted"); return closeSheet(); } s.prev.rc.items.splice(s.idx, 1); sheet = s.prev; renderSheet(); return; }
   else if (d.duprc) { syncRecipeFields(); const rc = JSON.parse(JSON.stringify(sheet.rc)); rc.id = Date.now().toString(36); rc.name = rc.name + " (copy)"; rc.isNew = true; sheet = { mode: "recipe", rc }; renderSheet(); toast("Copy made. Save it to keep it."); return; }
+  else if (d.fstar) { const s = sheet, f = s.list[+d.fstar], st = stapleOf(f);
+    sheet = st ? { mode: "staple", st: JSON.parse(JSON.stringify(st)), prev: s, ret: s } : { mode: "amount", target: "staple", food: f, prev: s, ret: s }; renderSheet(); return; }
+  else if (d.amtstaple) { const s = sheet, st = stapleOf(s.food), qty = parseFloat(s.qty); if (!st && !(qty > 0)) return toast("Enter an amount");
+    s.meal = $("#meal")?.value; if (!st && !s.food.recipe) remember(s.food);
+    sheet = st ? { mode: "staple", st: JSON.parse(JSON.stringify(st)), prev: s, ret: s } : newStapleSheet(s.food, scaleN(s.food.n, factorOf(s.food, qty, s.unit)), amountText(s.food, qty, s.unit), s, s); renderSheet(); return; }
   else if (d.editf) { const f = sheet.list[+d.editf]; sheet = { mode: "custom", target: sheet.target, prev: sheet, rcSheet: sheet.rcSheet, edit: f }; renderSheet(); return; }
   else if (d.cdup) { sheet.asNew = true; $("#cform").requestSubmit(); return; }
   else if (d.custom) { sheet = { mode: "custom", target: sheet.target, prev: sheet, rcSheet: sheet.rcSheet }; renderSheet(); return; }
   else if (d.confirm) { const s = sheet, qty = parseFloat(s.qty); if (!(qty > 0)) return toast("Enter an amount");
     const n = scaleN(s.food.n, factorOf(s.food, qty, s.unit)), amount = amountText(s.food, qty, s.unit);
-    if (s.target === "staple") { remember(s.food); sheet = { mode: "staple", isNew: true, st: { id: "st:" + Date.now().toString(36), name: s.food.name, brand: s.food.brand || "", n: addN(zero(), n), serv: { g: 100, label: amount }, unitOnly: true, tags: [], kind: n.p >= 12 ? "protein" : "snack" } }; renderSheet(); return; }
+    if (s.target === "staple") { remember(s.food); sheet = newStapleSheet(s.food, n, amount, s, s.ret); renderSheet(); return; }
     if (s.target === "recipe") { const rs = s.rcSheet; rs.rc.items.push({ name: s.food.name, brand: s.food.brand, amount, n: addN(zero(), n), src: srcOf(s.food), qty, unit: s.unit }); remember(s.food); sheet = rs; renderSheet(); return; }
     (S.food[view] ??= []).push({ name: s.food.name, brand: s.food.brand, amount, meal: $("#meal")?.value || defaultMeal(), n: addN(zero(), n), at: Date.now(), src: s.food.recipe ? null : srcOf(s.food), qty, unit: s.unit });
     remember(s.food); persist("food"); toast(`Logged ${s.food.name}`); return closeSheet(); }
@@ -1525,6 +1537,7 @@ function readEntry() { const s = sheet, e = JSON.parse(JSON.stringify(s.e)), num
   if (e.src) { const q = num1("#eQty"); if (!(q > 0)) { toast("Enter an amount"); return null; } e.qty = q; e.unit = $("#eUnit").value; e.amount = amountText(e.src, q, e.unit); }
   else e.amount = $("#eAmt").value.trim();
   return e; }
+function leaveStaple() { if (!sheet.ret) return closeSheet(); sheet = sheet.ret; renderSheet(); render(); }
 function readStaple() { const st = sheet.st, v = id => { const x = parseFloat($(id)?.value); return isFinite(x) ? x : null; };
   st.name = $("#sName").value.trim(); st.serv = { ...st.serv, label: $("#sServ").value.trim() || "1 serving" }; for (const [k] of NFIELDS) st.n[k] = v("#sn_" + k) ?? (k === "k" ? 0 : null); }
 function syncRecipeFields() { const rc = sheet?.rc; if (!rc) return; rc.name = $("#rcName")?.value ?? rc.name; rc.servings = parseFloat($("#rcServ")?.value) || null; rc.totalG = parseFloat($("#rcG")?.value) || null; if ($("#rcSteps")) rc.steps = $("#rcSteps").value.split("\n").map(x => x.trim()).filter(Boolean); }
