@@ -396,7 +396,7 @@ const CLIENT_ID = "170034132802-dd09dnnpqj07uq22dst1iv8te7mhllkk.apps.googleuser
 const API = "https://health.googleapis.com/v4/users/me/dataTypes/";
 const SCOPES = ["activity_and_fitness", "nutrition", "health_metrics_and_measurements"].map(s => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`).join(" ");
 const DAYS = 28;
-const APP_VERSION = "2027-01-02.8"; // bump on every release: open apps compare it and reload
+const APP_VERSION = "2027-01-02.9"; // bump on every release: open apps compare it and reload
 
 // ===== Dates =====
 const pad = n => String(n).padStart(2, "0");
@@ -410,7 +410,7 @@ const fmt = (k, o) => dateOf(k).toLocaleDateString(undefined, o);
 // ===== Storage =====
 const load = (k, f) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? f; } catch { return f; } };
 const KEYS = ["days", "food", "recents", "recipes", "weights", "manual", "settings", "staples", "grocery", "lifts", "exercises", "meals", "barcodes", "make"];
-// Starter staples, one serving each (approximate USDA values). Tags say what animal foods it contains (none = plant-based): dairy, egg, sea, meat. Kind: snack (fine alone), protein (main), side.
+// Starter staples, one serving each (approximate USDA values). Tags say what animal foods it contains (none = plant-based): dairy, egg, sea, meat. Kind: snack (fine alone), protein (main), side, extra (drinks and add-ins: quick to log, never suggested).
 const ST = (id, name, label, k, p, fi, su, c, fa, tags, kind) => ({ id: "st:" + id, name, brand: "", n: { k, p, fi, su, c, fa, as: 0 }, serv: { g: 100, label }, unitOnly: true, tags, kind });
 const STARTER = () => [
   ST("gy", "Greek yogurt, plain nonfat", "3/4 cup (170 g)", 100, 17, 0, 6, 6, 0.7, ["dairy"], "snack"),
@@ -981,7 +981,7 @@ function renderPlan() {
   const cart = '<svg width="18" height="18" viewBox="0 0 20 20" style="width:18px"><path d="M2 3h2.5l2 10h9l2-7H6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="16.5" r="1.3" fill="currentColor"/><circle cx="14" cy="16.5" r="1.3" fill="currentColor"/></svg>';
   const tagTxt = st => (st.tags || []).length ? st.tags.map(x => ({ dairy: "Dairy", egg: "Eggs", sea: "Seafood", meat: "Meat" }[x])).filter(Boolean).join(", ") : "Plant-based";
   // condensed: pick one group to open; tap it again to close
-  const GR = [["protein", "Proteins"], ["snack", "Snacks"], ["side", "Sides"]], cnt = kd => (S.staples || []).filter(st => st.kind === kd).length;
+  const GR = [["protein", "Proteins"], ["snack", "Snacks"], ["side", "Sides"], ["extra", "Extras"]], cnt = kd => (S.staples || []).filter(st => st.kind === kd).length;
   const groups = GR.filter(([kd]) => kd === stGroup).map(([kd, label]) => { const xs = (S.staples || []).filter(st => st.kind === kd); if (!xs.length) return '<p class="small gray">None yet.</p>';
     return xs.map(st => `<div class="item" style="${fits(st, d) ? "" : "opacity:.5"}"><button class="what tapedit" data-stedit="${st.id}" aria-label="Edit ${esc(st.name)}"><b>${esc(st.name)}</b><span class="small gray">${esc(st.serv.label)} · ${r0(st.n.k)} cal · ${r0(st.n.p)} g protein${tagTxt(st) ? " · " + tagTxt(st) : ""}</span></button>
       <button class="icon" data-stcart="${st.id}" aria-label="Add ${esc(st.name)} to grocery list">${cart}</button><button class="btn alt" data-stlogs="${st.id}">Log</button></div>`).join(""); }).join("");
@@ -1332,7 +1332,10 @@ const starIcon = on => `<svg width="20" height="20" viewBox="0 0 20 20" style="w
 // The staple already saved from this food, if any (kept by food id, so renaming the staple doesn't lose the link)
 const stapleOf = f => (S.staples || []).find(st => (st.from && st.from === f.id) || (st.name.toLowerCase() === f.name.toLowerCase() && (st.brand || "").toLowerCase() === (f.brand || "").toLowerCase()));
 // Staple form for a food at the amount entered. prev = where Back goes, ret = where to land after saving (none = close).
-const newStapleSheet = (f, n, amount, prev, ret) => ({ mode: "staple", isNew: true, prev, ret, st: { id: "st:" + Date.now().toString(36), from: f.id, name: f.name, brand: f.brand || "", n: addN(zero(), n), serv: { g: 100, label: amount }, unitOnly: true, tags: [], kind: n.p >= 12 ? "protein" : "snack" } });
+// what a new staple starts as: enough protein is a main, a drink is an extra, anything else a snack
+const stapleKind = (n, f) => n.p >= 12 ? "protein" : drinkOf(f) ? "extra" : "snack";
+const KIND_NOTE = { snack: "Mostly suggested between meals.", protein: "Suggested with a side at mealtimes.", side: "Suggested next to a main protein.", extra: "Never suggested. It's just quick to log." };
+const newStapleSheet = (f, n, amount, prev, ret) => ({ mode: "staple", isNew: true, prev, ret, st: { id: "st:" + Date.now().toString(36), from: f.id, name: f.name, brand: f.brand || "", n: addN(zero(), n), serv: { g: 100, label: amount }, unitOnly: true, tags: [], kind: stapleKind(n, f) } });
 function foodRow(f, i, per100, tag, starred) { const d = drinkOf(f), per = d ? scaleN(f.n, d.g * d.pour / 100) : !per100 && f.serv && !f.unitOnly ? scaleN(f.n, f.serv.g / 100) : f.n, g = v => v == null ? "?" : per100 && v < 10 ? r1(v) : r0(v);
   const label = d ? `${d.pour} fl oz` : f.unitOnly ? (f.serv?.label || "1 serving") : !per100 && f.serv ? f.serv.label.replace(/^(.+?) \(\1\)$/, "$1") : "100 g", miss = f.n.p == null || f.n.fi == null;
   const sub = [miss ? (f.n.p == null ? "protein" : "fiber") + " not listed" : "", label, f.brand].filter(Boolean).map(esc).join(" · ");
@@ -1418,7 +1421,8 @@ function renderSheet() {
       <label class="field"><span>Name</span><input id="sName" value="${esc(st.name)}"></label><label class="field"><span>One serving is</span><input id="sServ" value="${esc(st.serv.label)}"></label>
       <p class="small gray" style="margin:0">Per serving:</p><div class="three">${NFIELDS.map(([k, l]) => `<label class="field"><span>${l}</span><input id="sn_${k}" inputmode="decimal" value="${st.n[k] == null ? "" : k === "k" ? r0(st.n[k]) : r1(st.n[k])}"></label>`).join("")}</div>
       <p class="small gray" style="margin:0">Contains (leave all off if it's plant-based)</p><div class="row wrap" style="gap:6px">${chip("dairy", "Dairy")}${chip("egg", "Eggs")}${chip("sea", "Seafood")}${chip("meat", "Meat")}</div>
-      <p class="small gray" style="margin:0">Use it as</p><div class="seg" role="group">${[["snack", "Snack"], ["protein", "Main protein"], ["side", "Side"]].map(([v, l]) => `<button class="${st.kind === v ? "sel" : ""}" data-stkind="${v}">${l}</button>`).join("")}</div></section>
+      <p class="small gray" style="margin:0">Use it as</p><div class="seg" role="group" style="grid-auto-flow:row;grid-template-columns:1fr 1fr">${[["snack", "Snack"], ["protein", "Main protein"], ["side", "Side"], ["extra", "Drink or extra"]].map(([v, l]) => `<button class="${st.kind === v ? "sel" : ""}" data-stkind="${v}" aria-pressed="${st.kind === v}">${l}</button>`).join("")}</div>
+      <p class="small gray" style="margin:0">${KIND_NOTE[st.kind] || ""}</p></section>
       <button class="btn wide" data-stsave="1">Save staple</button>${s.isNew ? "" : '<button class="btn alt wide" data-stdel="1">Delete staple</button>'}`;
   } else if (s.mode === "entry") {
     const e = s.e, src = e.src, units = src ? unitsFor(src, e.unit) : null, isLog = s.kind === "log";
@@ -1520,7 +1524,7 @@ document.addEventListener("click", async e => {
   else if (d.stkind) { readStaple(); sheet.st.kind = d.stkind; renderSheet(); return; }
   else if (d.stsave) { readStaple(); const st = sheet.st; if (!st.name) return toast("Give it a name"); S.staples = [st, ...(S.staples || []).filter(x => x.id !== st.id)]; persist("staples"); toast("Staple saved"); return leaveStaple(); }
   else if (d.stdel) { S.staples = S.staples.filter(x => x.id !== sheet.st.id); persist("staples"); toast("Staple deleted"); return leaveStaple(); }
-  else if (d.estaple) { const e = readEntry(); if (!e) return; sheet = { mode: "staple", isNew: true, st: { id: "st:" + Date.now().toString(36), name: e.name, brand: e.brand || "", n: addN(zero(), e.n), serv: { g: 100, label: e.amount || "1 serving" }, unitOnly: true, tags: [], kind: e.n.p >= 12 ? "protein" : "snack" } }; renderSheet(); return; }
+  else if (d.estaple) { const e = readEntry(); if (!e) return; sheet = { mode: "staple", isNew: true, st: { id: "st:" + Date.now().toString(36), name: e.name, brand: e.brand || "", n: addN(zero(), e.n), serv: { g: 100, label: e.amount || "1 serving" }, unitOnly: true, tags: [], kind: stapleKind(e.n, e.src) } }; renderSheet(); return; }
   else if (d.fed) { const m = { ...(S.manual[view] || {}) }; if (m.fed) delete m.fed; else m.fed = true; S.manual[view] = m; persist("manual"); }
   else if (d.edit) { const e = S.food[view][+d.edit]; return openSheet({ mode: "entry", kind: "log", idx: +d.edit, e: JSON.parse(JSON.stringify(e)) }); }
   else if (d.edi) { syncRecipeFields(); const it = sheet.rc.items[+d.edi]; sheet = { mode: "entry", kind: "item", idx: +d.edi, e: JSON.parse(JSON.stringify(it)), prev: sheet }; renderSheet(); return; }
