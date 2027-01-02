@@ -302,11 +302,13 @@
   .zdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: 0; }
   .chip { padding: 8px 14px; border-radius: 18px; border: 1px solid var(--edge, #FFFFFF40); background: #FFFFFF14; color: inherit; font: inherit; font-size: 14px; } .chip.sel { background: var(--lime); color: var(--onlime); border-color: var(--lime); }
   .tapedit { text-align: left; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; flex: 1; min-width: 0; }
-  .slides { align-items: flex-start; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 12px -2px 0; }
+  .slides { align-items: flex-start; display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overflow-y: hidden; margin: 14px -4px 0; }
   .slides::-webkit-scrollbar { display: none; }
-  .slide { flex: 0 0 100%; scroll-snap-align: start; padding: 0 2px; box-sizing: border-box; overflow: hidden; }
+  .slide { flex: 0 0 100%; scroll-snap-align: start; padding: 0 4px; box-sizing: border-box; overflow-x: clip; }
+  .slide:not(.cur) { height: 0; } /* the card is as tall as the slide showing, so a short one leaves no empty space */
+  .slide .stats, .slide .load { margin-top: 16px; }
   .blabels span:first-child { text-align: left; } .blabels span:last-child { text-align: right; } .blabels span { direction: ltr; }
-  .grid28.g30 { grid-template-columns: repeat(15, minmax(0, 1fr)); }
+  .grid28.g30 { grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
   .bars { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 96px; margin-top: 14px; border-bottom: 1px solid #FFFFFF33; }
   .col { flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
   .col i { display: block; width: 100%; max-width: 18px; background: var(--lime); border-radius: 4px 4px 0 0; }
@@ -380,7 +382,7 @@ const CLIENT_ID = "170034132802-dd09dnnpqj07uq22dst1iv8te7mhllkk.apps.googleuser
 const API = "https://health.googleapis.com/v4/users/me/dataTypes/";
 const SCOPES = ["activity_and_fitness", "nutrition", "health_metrics_and_measurements"].map(s => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`).join(" ");
 const DAYS = 28;
-const APP_VERSION = "2027-01-02.5"; // bump on every release: open apps compare it and reload
+const APP_VERSION = "2027-01-02.7"; // bump on every release: open apps compare it and reload
 
 // ===== Dates =====
 const pad = n => String(n).padStart(2, "0");
@@ -876,7 +878,7 @@ function bars(items, target, unit) { // items: [{label, v, tip}]
 function progressCard(k, off, mon, strip, done, sessions, li) {
   const t = today();
   const week = `<div class="row between small"><span>${off === 0 ? "This week" : "Week of " + fmt(mon, { month: "short", day: "numeric" })}</span><span class="gray">${done} of ${sessions.length} sessions</span></div><div class="week">${strip}</div>
-    ${off === 0 && li.week != null ? `<div class="row between small" style="margin-top:12px"><span>Heart-zone load</span><span class="gray">${r0(li.week)} this week · target ${li.target}</span></div>${true ? `<div class="meter" aria-hidden="true"><i class="${li.high ? "hi" : ""}" style="width:${Math.min(100, li.ratio / 1.6 * 100)}%"></i><b style="position:absolute;top:0;bottom:0;left:${li.band[0] / 1.6 * 100}%;width:${(li.band[1] - li.band[0]) / 1.6 * 100}%;border-left:2px solid #FFFDF5;border-right:2px solid #FFFDF5;background:#FFFDF526"></b></div><p class="small gray">Between the marks: on target to ${li.up ? "improve" : "maintain"} fitness</p>` : ""}${li.usual == null ? '<p class="small gray">Target starts at 150 a week and adjusts once there are 3 weeks of data.</p>' : ""}` : ""}`;
+    ${off === 0 && li.week != null ? `<div class="row between small load"><span>Heart-zone load</span><span class="gray">${r0(li.week)} this week · target ${li.target}</span></div>${true ? `<div class="meter" aria-hidden="true"><i class="${li.high ? "hi" : ""}" style="width:${Math.min(100, li.ratio / 1.6 * 100)}%"></i><b style="position:absolute;top:0;bottom:0;left:${li.band[0] / 1.6 * 100}%;width:${(li.band[1] - li.band[0]) / 1.6 * 100}%;border-left:2px solid #FFFDF5;border-right:2px solid #FFFDF5;background:#FFFDF526"></b></div><p class="small gray">Between the marks: on target to ${li.up ? "improve" : "maintain"} fitness</p>` : ""}${li.usual == null ? '<p class="small gray">Target starts at 150 a week and adjusts once there are 3 weeks of data.</p>' : ""}` : ""}`;
   const weekAll = week + rangeStats(mon, addDays(mon, 6));
   const m0 = addDays(t, -29), mdots = Array.from({ length: 30 }, (_, i) => { const d = addDays(m0, i), c = checksFor(d), n = c.filter(x => stateOf(d, x).on).length;
     return `<i class="${i === 29 ? "now" : ""}" style="${n ? `background:color-mix(in srgb, var(--accent) ${Math.round(n / c.length * 100)}%, var(--faint))` : ""}" title="${fmt(d, { month: "short", day: "numeric" })}: ${n} of ${c.length} checks"></i>`; }).join("");
@@ -889,7 +891,7 @@ function progressCard(k, off, mon, strip, done, sessions, li) {
   const year = `<div class="row between small"><span>Workouts per month</span><span class="gray">12 months</span></div>${bars(mons)}${rangeStats(keyOf(new Date(td.getFullYear(), td.getMonth() - 11, 1)), t)}${thin ? '<p class="small gray">Fills in as Fitbit history loads.</p>' : ""}`;
   return `<section class="card"><div class="row between"><h2>Progress</h2></div>
     <div class="seg prog" role="tablist" aria-label="Progress range" style="margin-top:10px">${PROG.map((l, i) => `<button role="tab" class="${i === progIdx ? "sel" : ""}" data-prog="${i}" aria-selected="${i === progIdx}">${l}</button>`).join("")}</div>
-    <div class="slides" id="slides">${[weekAll, month, q, year].map((h, i) => `<div class="slide" role="tabpanel" aria-label="${PROG[i]}">${h}</div>`).join("")}</div></section>`;
+    <div class="slides" id="slides">${[weekAll, month, q, year].map((h, i) => `<div class="slide${i === progIdx ? " cur" : ""}" role="tabpanel" aria-label="${PROG[i]}">${h}</div>`).join("")}</div></section>`;
 }
 
 // ===== Plan: staples, diet mode, suggestions, grocery list =====
@@ -1434,7 +1436,7 @@ function render() {
 }
 
 // ===== Events =====
-function markProg() { document.querySelectorAll("[data-prog]").forEach(b => { const on = +b.dataset.prog === progIdx; b.classList.toggle("sel", on); b.setAttribute("aria-selected", on); }); }
+function markProg() { document.querySelectorAll("[data-prog]").forEach(b => { const on = +b.dataset.prog === progIdx; b.classList.toggle("sel", on); b.setAttribute("aria-selected", on); }); document.querySelectorAll("#slides .slide").forEach((s, i) => s.classList.toggle("cur", i === progIdx)); }
 document.addEventListener("scroll", e => { if (e.target.id !== "slides") return; const sl = e.target, i = Math.round(sl.scrollLeft / sl.clientWidth); if (i !== progIdx) { progIdx = i; markProg(); } }, true);
 document.addEventListener("click", async e => {
   if (e.target.closest("[data-mkask]")) { navigator.clipboard?.writeText(mkPrompt(sheet)).catch(() => {}); return; } // the link itself opens Claude
