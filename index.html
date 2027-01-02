@@ -372,7 +372,7 @@ const CLIENT_ID = "170034132802-dd09dnnpqj07uq22dst1iv8te7mhllkk.apps.googleuser
 const API = "https://health.googleapis.com/v4/users/me/dataTypes/";
 const SCOPES = ["activity_and_fitness", "nutrition", "health_metrics_and_measurements"].map(s => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`).join(" ");
 const DAYS = 28;
-const APP_VERSION = "2027-01-02.1"; // bump on every release: open apps compare it and reload
+const APP_VERSION = "2027-01-02.2"; // bump on every release: open apps compare it and reload
 
 // ===== Dates =====
 const pad = n => String(n).padStart(2, "0");
@@ -740,9 +740,10 @@ const PLAIN = wordSet("a and or of the in with without from to as ns nfs no not 
 const PROCESSED = wordSet("breaded batter breading coated canned sweetened syrup sugared candied babyfood baby infant fast restaurant deli luncheon roll commodity regional powder dried dehydrated smoked salted fried juice nectar drink pastry cookie cake pie bar candy chip sauce gravy glazed honey flavor flavored flavour mix imitation substitute pickled kippered fermented solution seasoning seasoned seasoning stuffed sandwich soup salad dressing ingredient flour kfc popeye mcdonald quaker rotisserie nugget tender liver yogurt oil butter paste cereal snack cracker bread biscuit burger sausage pudding dessert souffle pancake spaghetti pasta noodle leave instant whitener vinegar mustard sprouted human sheep goat buffalo evaporated condensed glazed scalloped pizza taco burrito formula muffin");
 function rankBasics(foods, q, state = "any") {
   const want = [...new Set(foodWords(q))].filter(w => !["raw", "uncooked", "cooked"].includes(w)), asked = new Set(want);
-  let xs = foods.map((f, order) => { const words = foodWords(f.name), uniq = [...new Set(words)], also = new Set(foodWords(f.also || "")), named = want.filter(w => uniq.includes(w)).length, hits = want.filter(w => uniq.includes(w) || also.has(w)).length;
+  let xs = foods.map((f, order) => { const words = foodWords(f.name), uniq = [...new Set(words)], also = new Set(foodWords(f.also || "")), alias = want.length && (f.also || "").split(";").some(a => { const ws = foodWords(a).filter(w => w !== "nfs"); return ws.length === want.length && want.every(w => ws.includes(w)); }), // "Wine, sparkling" is also called exactly "champagne"
+      named = alias ? want.length : want.filter(w => uniq.includes(w)).length, hits = want.filter(w => uniq.includes(w) || also.has(w)).length;
     const extra = uniq.filter(w => !asked.has(w) && !PLAIN.has(w) && !GENERIC.has(w)), lead = words.filter(w => !PLAIN.has(w) && !GENERIC.has(w)), first = lead.findIndex(w => asked.has(w));
-    const score = hits * 6 + named * 4 - extra.length - extra.filter(w => PROCESSED.has(w)).length * 6 - Math.max(0, first) * 4 - (f.n.p == null ? 8 : 0) - (f.n.fi == null ? 3 : 0) - (/with salt/i.test(f.name) ? 1 : 0) - (/\bdry\b(?! (heat|roasted))/i.test(f.name) ? 2 : 0) - order * (named ? .01 : .5); // names that never mention the search keep USDA's own order
+    const score = hits * 6 + named * 4 + (alias ? 5 : 0) - extra.length - extra.filter(w => PROCESSED.has(w)).length * 6 - Math.max(0, first) * 4 - (f.n.p == null ? 8 : 0) - (f.n.fi == null ? 3 : 0) - (/with salt/i.test(f.name) ? 1 : 0) - (/\bdry\b(?! (heat|roasted))/i.test(f.name) ? 2 : 0) - order * (named ? .01 : .5); // names that never mention the search keep USDA's own order
     return { f, hits, score, state: foodState(f.name), head: lead.find(w => asked.has(w)) || lead[0], key: extra.sort().join(" ") }; });
   const full = xs.filter(x => x.hits === want.length); if (full.length) xs = full;
   const states = new Set(xs.map(x => x.state)), both = states.has("raw") && states.has("cooked");
