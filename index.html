@@ -329,12 +329,20 @@
   .camera::after { content: ""; position: absolute; inset: 34% 9%; border: 2px solid var(--lime); border-radius: 18px; pointer-events: none; }
   .camera .btn { position: absolute; right: 12px; bottom: 12px; z-index: 1; }
   textarea { font: inherit; font-size: 16px; color: inherit; background: #FFFFFF1F; border: 1px solid var(--edge); border-radius: 18px; padding: 12px 14px; width: 100%; resize: vertical; }
+  /* info icon and its pop-up: the tap area is 44px, the margins keep it from making the row taller */
+  .info { width: 44px; height: 44px; margin: -14px -8px -14px -10px; display: inline-grid; place-items: center; vertical-align: middle; color: var(--gray); flex: none; } .info svg { width: 18px; }
+  #info { margin: auto; width: min(400px, calc(100vw - 36px)); max-height: 80dvh; overflow-y: auto; padding: 20px; border: 1px solid #FFFFFF4D; border-radius: var(--radius); color: var(--ink); background: linear-gradient(165deg, #6E6C38, #A0744F 60%, #A9695A); box-shadow: 0 24px 60px #0008; }
+  #info::backdrop { background: #1A171099; }
+  #info b { font-weight: 500; } #info p { margin: 12px 0 0; line-height: 1.5; } #info .sum { margin-top: 12px; } #info .sum .row { padding: 8px 0; border-top: 1px solid var(--faint); } #info .btn { width: 100%; margin-top: 18px; }
+  @media (prefers-color-scheme: dark) { :root:not([data-look=light]) #info { background: linear-gradient(165deg, #34341A, #4A3A26 60%, #573634); border-color: #FFFFFF2E; } }
+  :root[data-look=dark] #info { background: linear-gradient(165deg, #34341A, #4A3A26 60%, #573634); border-color: #FFFFFF2E; }
   .prow .seg button { height: 34px; font-size: 14px; } .prow > b { align-self: start; padding-top: 7px; }
 </style>
 </head>
 <body>
 <main id="app"></main>
 <div id="sheet" role="dialog" aria-modal="true"><div class="inner" id="sheetIn"></div></div>
+<dialog id="info" aria-labelledby="infoT"></dialog>
 <nav id="nav"></nav>
 <script>
 {
@@ -372,7 +380,7 @@ const CLIENT_ID = "170034132802-dd09dnnpqj07uq22dst1iv8te7mhllkk.apps.googleuser
 const API = "https://health.googleapis.com/v4/users/me/dataTypes/";
 const SCOPES = ["activity_and_fitness", "nutrition", "health_metrics_and_measurements"].map(s => `https://www.googleapis.com/auth/googlehealth.${s}.readonly`).join(" ");
 const DAYS = 28;
-const APP_VERSION = "2027-01-02.1"; // bump on every release: open apps compare it and reload
+const APP_VERSION = "2027-01-02.3"; // bump on every release: open apps compare it and reload
 
 // ===== Dates =====
 const pad = n => String(n).padStart(2, "0");
@@ -1186,8 +1194,7 @@ const liftBack = s => { if (s.prev) { sheet = s.prev; renderSheet(); } else clos
 function renderFood() {
   const k = view, items = dayFood(k), tot = dayTotals(k), cb = calib(), out = projectedOut(k), soFar = S.days[k]?.out ?? null, proj = k === today() && out != null && out !== soFar;
   const def = out != null && logged(k) ? out - tot.k : null, real = def != null ? def * cb.factor : null, onT = real != null && real >= GOALS.deficit[0] && real <= GOALS.deficit[1];
-  const deficitBox = `<div class="row between small" style="margin-top:12px"><span>Real deficit${onT ? ' <span class="tag">on target</span>' : ""}</span><span class="${real != null && !onT ? "warn" : "gray"}">${real == null ? "–" : r0(real).toLocaleString()} / ${GOALS.deficit[0]}–${GOALS.deficit[1]} goal</span></div>
-    <p class="small gray" style="margin:4px 0 0">Burn ${proj ? "by end of day ≈ " + kcal(out) + " (" + kcal(soFar) + " so far)" : kcal(out)}. Fitbit's deficit ${def == null ? "–" : r0(def).toLocaleString()} × ${Math.round(cb.factor * 100)}% ${cb.ready ? "(learned from your logs and weigh-ins)" : "(from your spring sheet until the app learns your burn)"}.</p>`;
+  const deficitBox = `<div class="row between small" style="margin-top:12px"><span>Real deficit${infoBtn("deficit", "How the real deficit is worked out")}${onT ? ' <span class="tag">on target</span>' : ""}</span><span class="${real != null && !onT ? "warn" : "gray"}">${real == null ? "–" : r0(real).toLocaleString()} / ${GOALS.deficit[0]}–${GOALS.deficit[1]} goal</span></div>`;
   const meals = MEALS.map(m => { const es = items.map((e, i) => ({ e, i })).filter(x => (x.e.meal || "Snacks") === m); if (!es.length) return "";
     return `<h3>${m} · ${r0(es.reduce((a, x) => a + x.e.n.k, 0))} cal</h3>` + es.map(({ e, i }) => `<div class="item"><button class="what tapedit" data-edit="${i}" aria-label="Edit ${esc(e.name)}"><b>${esc(e.name)}</b><span class="small gray">${esc(e.amount)}${e.brand && e.brand !== "USDA" ? " · " + esc(e.brand) : ""}</span></button>
       <div class="num">${r0(e.n.k)} cal<br><span class="small gray">${r0(e.n.p)}p · ${r0(e.n.fi)}f</span></div><button class="icon" data-del="${i}" aria-label="Remove ${esc(e.name)}">${xIcon}</button></div>`).join(""); }).join("");
@@ -1207,6 +1214,18 @@ function renderFood() {
   <section class="card"><div class="row between"><h2>Recipes</h2><button class="btn alt" data-newrc="1">New recipe</button></div>
     ${recipes || '<p class="small gray">Build a meal you make often once, then log it in one tap.</p>'}</section>`;
 }
+
+// ===== Info pop-ups: explanations that would crowd the page =====
+const infoBtn = (id, label) => `<button class="info" data-info="${id}" aria-label="${label}" aria-haspopup="dialog"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M9 8.2v4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="9" cy="5.6" r="1" fill="currentColor"/></svg></button>`;
+const learnText = cb => cb.ready ? `Learned from your last 4 weeks: you really burn about <b>${kcal(cb.real)}</b> cal a day${cb.fitOut ? ` vs Fitbit's ${kcal(cb.fitOut)}` : ""}, so the real deficit is ${Math.round(cb.factor * 100)}% of Fitbit's.`
+  : `Using ${Math.round(PRIOR_FACTOR * 100)}% from your spring sheet for now. The app learns your real burn after 14 complete days of food logs and 5 weigh-ins over 2 weeks (now: ${cb.need.fed} complete days, ${cb.need.weighs} weigh-ins).`;
+const INFO = { // id: () => [title, body], worked out when tapped so the numbers match the day on screen
+  deficit: () => { const k = view, cb = calib(), eaten = dayTotals(k).k, soFar = S.days[k]?.out ?? null, out = projectedOut(k), proj = k === today() && out != null && out !== soFar, def = out != null && logged(k) ? out - eaten : null;
+    const n = v => v == null ? "–" : r0(v).toLocaleString(), line = (l, v) => `<div class="row between"><span>${l}</span><span>${v}</span></div>`;
+    return ["Real deficit", `<div class="sum">${line(proj ? `Burn by end of day, est. <span class="small gray">(${kcal(soFar)} so far)</span>` : "Fitbit's burn", kcal(out))}${line("Eaten", logged(k) ? n(eaten) : "–")}${line("Fitbit's deficit", n(def))}${line("Share that's real", Math.round(cb.factor * 100) + "%")}${line("<b>Real deficit</b>", `<b>${n(def == null ? null : def * cb.factor)}</b>`)}</div><p class="small gray">${learnText(cb)}</p>`]; },
+  learn: () => ["Deficit vs. actual", `<p>${learnText(calib())}</p><p><b>Predicted</b> is the weight change (lb) your real deficit should bring. <b>Actual</b> is the change in your trend weight (lb).</p>`],
+};
+function openInfo(id) { const el = $("#info"), [title, body] = INFO[id](); el.innerHTML = `<h2 id="infoT">${title}</h2>${body}<button class="btn" data-infoclose="1">Got it</button>`; el.showModal(); el.scrollTop = 0; }
 
 // ===== Weight =====
 function chart(tr) {
@@ -1240,14 +1259,12 @@ function renderWeight() {
     weeks.push(`<tr><td>${fmt(a, { month: "numeric", day: "numeric" })}</td><td>${inn ? r0(inn).toLocaleString() : "–"}</td><td>${out ? r0(out).toLocaleString() : "–"}</td><td>${both.length ? r0(def).toLocaleString() : "–"}</td>
       <td>${both.length ? "−" + r1(def * cb.factor / LB_KCAL) : "–"}</td><td>${t1 != null && t0 != null ? (t1 - t0 <= 0 ? "−" : "+") + r1(Math.abs(t1 - t0)) : "–"}</td></tr>`); }
   const recent = Object.entries(S.weights).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 7).map(([k, w]) => `<div class="item"><div class="what">${dayLabel(k)}</div><div class="num">${w} lb</div><button class="icon" data-delw="${k}" aria-label="Remove weigh-in for ${dayLabel(k)}">${xIcon}</button></div>`).join("");
-  const learn = cb.ready ? `Learned from your last 4 weeks: you really burn about <b>${kcal(cb.real)}</b> cal a day${cb.fitOut ? ` vs Fitbit's ${kcal(cb.fitOut)}` : ""}, so the real deficit is ${Math.round(cb.factor * 100)}% of Fitbit's.`
-    : `Using ${Math.round(PRIOR_FACTOR * 100)}% from your spring sheet for now. The app learns your real burn after 14 complete days of food logs and 5 weigh-ins over 2 weeks (now: ${cb.need.fed} complete days, ${cb.need.weighs} weigh-ins).`;
   return `
   <section class="card"><h2>Weight</h2>${head}</section>
   <section class="card"><form class="row" id="wform"><input id="wIn" inputmode="decimal" placeholder="Today's weight (lb)" aria-label="Today's weight in pounds" value="${todayW ?? ""}"><button class="btn" type="submit">${todayW ? "Update" : "Save"}</button></form>
     <div style="margin-top:12px">${chart(tr)}</div><p class="small gray">Dots are weigh-ins, the line is your trend, the band is ${gLo}–${gHi}.</p></section>
-  <section class="card"><h2>Deficit vs. actual</h2><p class="small gray">${learn}</p>
-    ${weeks.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Week</th><th>In</th><th>Out</th><th>Deficit</th><th>Predicted</th><th>Actual</th></tr></thead><tbody>${weeks.join("")}</tbody></table></div><p class="small gray">Predicted uses the real deficit. Actual is the change in trend weight (lb).</p>` : '<p class="small gray">Weeks appear here once you log food and weigh-ins.</p>'}</section>
+  <section class="card"><h2>Deficit vs. actual${infoBtn("learn", "About deficit vs. actual")}</h2>
+    ${weeks.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Week</th><th>In</th><th>Out</th><th>Deficit</th><th>Predicted</th><th>Actual</th></tr></thead><tbody>${weeks.join("")}</tbody></table></div>` : '<p class="small gray">Weeks appear here once you log food and weigh-ins.</p>'}</section>
   ${recent ? `<section class="card"><h2>Recent weigh-ins</h2>${recent}</section>` : ""}`;
 }
 
@@ -1414,7 +1431,10 @@ function markProg() { document.querySelectorAll("[data-prog]").forEach(b => { co
 document.addEventListener("scroll", e => { if (e.target.id !== "slides") return; const sl = e.target, i = Math.round(sl.scrollLeft / sl.clientWidth); if (i !== progIdx) { progIdx = i; markProg(); } }, true);
 document.addEventListener("click", async e => {
   if (e.target.closest("[data-mkask]")) { navigator.clipboard?.writeText(mkPrompt(sheet)).catch(() => {}); return; } // the link itself opens Claude
+  if (e.target.id === "info") { const r = e.target.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.target.close(); return; } // tapped outside the pop-up
   const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+  if (d.info) return openInfo(d.info);
+  if (d.infoclose) return $("#info").close();
   if (d.tab) { tab = d.tab; try { history.replaceState(null, "", "#" + tab); } catch {} scrollTo(0, 0); }
   else if (d.prog) { progIdx = +d.prog; const sl = $("#slides"); sl?.scrollTo({ left: progIdx * sl.clientWidth, behavior: "smooth" }); return markProg(); }
   else if (d.go) { const n = addDays(view, +d.go); if (diff(n, today()) <= REACH) view = n; }
@@ -1598,7 +1618,7 @@ render();
 // GitHub Pages lets phones cache the page for 10 minutes, and Home Screen apps hold on longer.
 // So on open (and when coming back to the app) ask for the newest copy and reload if it changed.
 async function checkUpdate() { try { const t = await (await fetch(location.pathname + "?check=" + Date.now(), { cache: "no-store" })).text(), v = (t.match(/APP_VERSION = "([^"]+)"/) || [])[1];
-  if (v && v !== APP_VERSION && !sheet && !syncing) location.replace(location.pathname + "?v=" + encodeURIComponent(v) + location.hash); } catch {} }
+  if (v && v !== APP_VERSION && !sheet && !$("#info").open && !syncing) location.replace(location.pathname + "?v=" + encodeURIComponent(v) + location.hash); } catch {} }
 if (location.protocol.startsWith("http")) { checkUpdate(); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkUpdate(); }); }
 if (!silentSignIn() && token && !demo && Date.now() - (S.settings.syncedAt || 0) > 10 * 60000) sync();
 { const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true; document.head.appendChild(s); }
